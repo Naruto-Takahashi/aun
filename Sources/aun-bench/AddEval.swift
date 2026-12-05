@@ -32,7 +32,7 @@ private func transcribe(_ text: String) async throws -> String {
 private struct Outcome { var found = false, title = false, date = false, time = false, all = false; var ms = 0.0; var draft: EventDraft? }
 
 func benchAddEval(model: String, set: String, runs: Int) async throws {
-    let cases = set == "heldout" ? addHeldOutCases : addTunedCases
+    let cases = set == "heldout" ? addHeldOutCases : addTunedCases + addRound1Cases
     let ex = OllamaEventExtractor(model: model)
     _ = try? await ex.extract("こんにちは")       // ロードを除く
     print("== 予定の抜き出し \(set)（\(cases.count) 件 × \(runs) 回、\(model)）")
