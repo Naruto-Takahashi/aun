@@ -147,6 +147,23 @@ final class PetPresence: NSObject {
         }
     }
 
+    /// 跳ぶ前の、身を沈める溜め（歩きの着地の沈みから、続けて深くなる）。
+    private func crouch(x: Double, y: Double, dur: Double = 0.3, lean: Double = 0, afterWalk: Bool = true) -> Phase {
+        Phase(dur) { u in
+            let e = self.easeOut(u)
+            let sy0 = afterWalk ? 0.96 : 1.0, sx0 = afterWalk ? 1.02 : 1.0
+            return Frame(x: x, y: y, rot: lean * e, sx: sx0 + (1.05 - sx0) * e, sy: sy0 + (0.89 - sy0) * e)
+        }
+    }
+    /// 溜めから跳ぶ: 踏み切りで伸び、弧を描き、着地の直前から沈む（`landDepth` が 0 なら、そのまま飛び出す）。
+    private func leap(from x0: Double, to x1: Double, y: Double, arc: Double, dur: Double, lean: Double, landDepth: Double, start: (() -> Void)? = nil) -> Phase {
+        Phase(dur, start: start) { u in
+            let k = self.easeOut(min(1, u * 4)), c = pow(u, 12)
+            return Frame(x: self.lerp(x0, x1, u), y: y + arc * 4 * u * (1 - u), rot: lean * sin(.pi * u),
+                         sx: 1.05 - 0.05 * k + landDepth * 0.5 * c, sy: 0.89 + 0.17 * k - (0.06 + landDepth) * c)
+        }
+    }
+
     /// 着いたあとの、沈み込みの余韻。
     private func landing(x: Double, y: Double, depth: Double = 0.04, start: (() -> Void)? = nil) -> Phase {
         Phase(0.6, start: start) { u in
@@ -315,17 +332,16 @@ final class PetPresence: NSObject {
             prepare(x: offX(s), y: hy)
             view.set(emotion: .happy)
             play([gait(from: offX(s), to: hx, y0: hy), landing(x: hx, y: hy, start: greet)], done: finish)
-        case .jump:                                         // 端から、弧を描いて跳び込み、沈んで着地する
-            prepare(x: offX(s), y: hy)
+        case .jump:                                         // 端から歩いてきて、手前で身を沈め、ぴょんと跳んで着地する
+            let sx0 = offX(s), a = hx + Double(s) * 1.3 * charW
+            let from = abs(sx0 - hx) > abs(a - hx) ? a : sx0
+            let hop = leap(from: from, to: hx, y: hy, arc: 0.22 * charH, dur: 0.55, lean: Double(s) * 0.06, landDepth: 0.07, start: { [self] in view.hairSwing(0.04) })
+            prepare(x: sx0, y: hy)
             view.set(emotion: .happy)
-            let d = abs(offX(s) - hx), dur = min(1.1, max(0.6, 0.45 + d / (charW * 10)))
-            let arc = 0.42 * charH, depth = 0.07
-            play([Phase(dur, start: { [self] in view.hairSwing(0.04) }) { u in
-                      let c = pow(u, 12)                                                  // 着地の直前から、沈み始める
-                      return Frame(x: self.lerp(self.offX(s), hx, u), y: hy + arc * 4 * u * (1 - u),
-                                   rot: Double(s) * 0.08 * sin(.pi * u),
-                                   sx: 1 + depth * 0.5 * c, sy: 1 + 0.06 * sin(.pi * u) - depth * c)
-                  }, landing(x: hx, y: hy, depth: depth, start: greet)], done: finish)
+            var ph: [Phase] = []
+            if from != sx0 { ph.append(gait(from: sx0, to: from, y0: hy)) }
+            ph += [crouch(x: from, y: hy, lean: Double(s) * -0.03, afterWalk: from != sx0), hop, landing(x: hx, y: hy, depth: 0.07, start: greet)]
+            play(ph, done: finish)
         case .pop:                                          // その場に、ぽんっと現れる（縮んだ姿から、伸びて、落ち着く）
             prepare(x: hx, y: hy)
             view.set(emotion: .happy)
@@ -360,16 +376,15 @@ final class PetPresence: NSObject {
         switch style {
         case .walk:                                         // 歩いて出ていく
             play([bow, gait(from: hx, to: offX(s), y0: hy)], done: done)
-        case .jump:                                         // 身を沈めて溜め、端へ向かって跳んで出ていく
-            let d = abs(offX(s) - hx), dur = min(1.1, max(0.55, 0.4 + d / (charW * 10)))
-            let arc = 0.38 * charH
-            play([bow,
-                  Phase(0.35) { u in Frame(x: hx, y: hy, rot: -Double(s) * 0.05 * sin(.pi * u / 2), sx: 1 + 0.03 * self.easeOut(u), sy: 1 - 0.09 * self.easeOut(u)) },
-                  Phase(dur) { u in
-                      let k = self.easeOut(min(1, u * 4))                                   // 踏み切りで、溜めが伸びに変わる
-                      return Frame(x: self.lerp(hx, self.offX(s), self.easeIn(u) * 0.5 + u * 0.5), y: hy + arc * 4 * u * (1 - u),
-                                   rot: Double(s) * 0.08 * sin(.pi * u), sx: 1.03 - 0.06 * k, sy: 0.91 + 0.15 * k)
-                  }], done: done)
+        case .jump:                                         // 端の近くまで歩き、身を沈めて溜め、ぴょんと跳んで出ていく
+            let out = offX(s), a = out - Double(s) * 1.4 * charW
+            let walk = (a - hx) * Double(s) > 0.3 * charW
+            let from = walk ? a : hx
+            var ph = [bow]
+            if walk { ph.append(gait(from: hx, to: a, y0: hy)) }
+            ph += [crouch(x: from, y: hy, dur: 0.35, lean: Double(s) * -0.04, afterWalk: walk),
+                   leap(from: from, to: out, y: hy, arc: 0.22 * charH, dur: 0.6, lean: Double(s) * 0.06, landDepth: 0)]
+            play(ph, done: done)
         case .fade:                                         // 会釈して、少し浮かびながら、ふわっと薄れる
             play([bow,
                   Phase(0.9) { u in
@@ -437,7 +452,7 @@ final class PetPresence: NSObject {
                   hold(0.6, x: hx, y: py, start: { [self] in self.view.glance(dx: 0, dy: 0); self.view.set(emotion: .happy) }),
                   Phase(0.5) { u in Frame(x: hx, y: self.lerp(py, self.belowY, self.easeIn(u))) }], done: end)
         case .doubleTake:                                    // ちらっと見て隠れ、もう一度、今度は大きく覗いて、手を挙げる
-            let p1 = peekX(s, visible: 0.22), p2 = peekX(s, visible: 0.5)
+            let p1 = peekX(s, visible: 0.36), p2 = peekX(s, visible: 0.55)
             let l1 = Double(s) * 0.08, l2 = Double(s) * 0.12
             prepare(x: offX(s), y: hy)
             play([Phase(0.7) { u in Frame(x: self.lerp(self.offX(s), p1, self.easeOut(u)), y: hy, rot: l1 * self.easeOut(u)) },

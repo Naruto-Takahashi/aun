@@ -72,13 +72,15 @@ final class SettingsMenu: NSObject {
         let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
         prev.target = self
         menu.addItem(prev)
-        let mo = NSMenuItem(title: "使う動きを選ぶ（選ぶと見せます）", action: nil, keyEquivalent: "")
+        let mo = NSMenuItem(title: "使う動き", action: nil, keyEquivalent: "")
         let msub = NSMenu()
         for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
             let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); h.isEnabled = false; msub.addItem(h)
             for m in group {
-                let it = NSMenuItem(title: m.label, action: #selector(toggleMotion(_:)), keyEquivalent: "")
-                it.target = self; it.representedObject = m.rawValue; it.state = presence.isEnabled(m) ? .on : .off; it.indentationLevel = 1
+                let it = NSMenuItem()
+                it.view = MotionRow(title: m.label, on: presence.isEnabled(m),
+                                    toggle: { [presence] on in presence.setEnabled(m, on) },
+                                    play: { [presence] in presence.preview(m) })
                 msub.addItem(it)
             }
             msub.addItem(.separator())
@@ -146,12 +148,6 @@ final class SettingsMenu: NSObject {
     @objc private func previewPeek() { presence.previewPeek() }
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
     @objc private func previewMotion() { presence.preview() }
-    @objc private func toggleMotion(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let m = PetPresence.Motion(rawValue: raw) else { return }
-        let on = !presence.isEnabled(m)
-        presence.setEnabled(m, on)
-        if on { presence.preview(m) }
-    }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
     @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
     @objc private func pickCalendar(_ s: NSMenuItem) {
@@ -167,4 +163,29 @@ final class SliderHandler: NSObject {
     let label: NSTextField, format: (Double) -> String, apply: (Double) -> Void
     init(label: NSTextField, format: @escaping (Double) -> String, apply: @escaping (Double) -> Void) { self.label = label; self.format = format; self.apply = apply }
     @MainActor @objc func changed(_ s: NSSlider) { label.stringValue = format(s.doubleValue); apply(s.doubleValue) }
+}
+
+
+/// 動きを選ぶ 1 行: 使う（チェック）と、見る（▶）。メニューを閉じずに、続けて試せる。
+final class MotionRow: NSView {
+    private let check: NSButton, play: NSButton
+    private let onToggle: (Bool) -> Void, onPlay: () -> Void
+    init(title: String, on: Bool, toggle: @escaping (Bool) -> Void, play: @escaping () -> Void) {
+        onToggle = toggle; onPlay = play
+        check = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        self.play = NSButton(title: "見る", target: nil, action: nil)
+        super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        check.state = on ? .on : .off
+        check.target = self; check.action = #selector(toggled)
+        check.frame = NSRect(x: 14, y: 2, width: 220, height: 20)
+        self.play.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "見る")
+        self.play.imagePosition = .imageLeading
+        self.play.bezelStyle = .inline; self.play.controlSize = .small
+        self.play.target = self; self.play.action = #selector(played)
+        self.play.frame = NSRect(x: 238, y: 2, width: 54, height: 20)
+        addSubview(check); addSubview(self.play)
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func toggled() { onToggle(check.state == .on) }
+    @objc private func played() { onPlay() }
 }
