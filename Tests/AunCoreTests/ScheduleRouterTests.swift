@@ -35,10 +35,24 @@ private let now = at(6, 10)   // 2026-12-06 10:00
         #expect(ScheduleRouter.match("予定って大事ですよね") == nil)   // 日・時の語がない
     }
 
-    @Test func doesNotRouteWrites() {
-        #expect(ScheduleRouter.match("明日の予定を追加して") == nil)
-        #expect(ScheduleRouter.match("今日の予定をキャンセルして") == nil)
-        #expect(ScheduleRouter.match("来週火曜 15時に歯医者の予定を入れて") == nil)
+    @Test func writeUtterancesGetAFixedRefusal() {
+        #expect(ScheduleRouter.match("明日の予定を追加して") == .writeUnsupported)
+        #expect(ScheduleRouter.match("今日の予定をキャンセルして") == .writeUnsupported)
+        #expect(ScheduleRouter.match("来週火曜 15時に歯医者の予定を入れて") == .writeUnsupported)
+        #expect(ScheduleRouter.match("予定を消して") == .writeUnsupported)
+        #expect(ScheduleRouter.match("明日の歯医者を削除して") == .writeUnsupported)      // 「予定」がなくても、日付の語と編集の動詞
+        #expect(ScheduleRouter.match("15時の面談を変更して") == .writeUnsupported)
+        #expect(ScheduleRouter.match("12月16日の会議をキャンセルして") == .writeUnsupported)
+        let said = ScheduleRouter.speak(.writeUnsupported, events: [], now: now, calendar: tokyo)
+        #expect(said.contains("まだできません"))
+        #expect(!said.contains("登録しました") && !said.contains("削除しました"))
+    }
+
+    @Test func unrelatedRequestsAreNotCaught() {
+        #expect(ScheduleRouter.match("明日お弁当作って") == nil)
+        #expect(ScheduleRouter.match("今日は疲れたから、早く寝たいな") == nil)
+        #expect(ScheduleRouter.match("このデータを消して") == nil)
+        #expect(ScheduleRouter.match("キャンセルって英語でなんて言うの") == nil)
     }
 
     @Test func speaksTodayWithTimesAndCap() {
@@ -140,7 +154,7 @@ private let now = at(6, 10)   // 2026-12-06 10:00
         #expect(m("再来週の予定は？") == .unsupported)
         #expect(m("2月30日の予定は？") == .unsupported)
         #expect(m("来週の天気は？") == nil)
-        #expect(m("12月16日に歯医者の予定を入れて") == nil)
+        #expect(m("12月16日に歯医者の予定を入れて") == .writeUnsupported)
     }
 
     @Test func speaksDatesWeeksAndUnsupported() {

@@ -7,6 +7,7 @@ public struct ScheduleRouter: Sendable {
         case date(Date)                 // その日 1 日（0 時）
         case week(from: Date, to: Date) // [from, to)
         case unsupported                // 来月など。確認できないと答える
+        case writeUnsupported           // 予定の追加・変更・削除。まだできないと答える（LLM に作り話をさせない）
     }
 
     public init() {}
@@ -14,12 +15,22 @@ public struct ScheduleRouter: Sendable {
     // MARK: 発話 → 依頼（純粋関数）
 
     private static let scheduleWords = ["予定", "スケジュール", "何ある", "何がある", "なにある", "なにがある", "用事"]
-    private static let writeWords = ["追加", "入れて", "いれて", "登録", "変更", "動かして", "消して", "削除", "キャンセル", "足して", "作って", "つくって", "取り消"]
+    /// 予定の追加（「予定」の語と一緒のときだけ）。
+    private static let addWords = ["追加", "入れて", "いれて", "いれとい", "入れとい", "登録", "足して", "作って", "つくって"]
+    /// 予定の変更・削除（「予定」の語か、日付の語と一緒のとき）。
+    private static let editWords = ["変更", "動かして", "ずらして", "変えて", "延期", "消して", "削除", "キャンセル", "取り消", "とりけし"]
+    private static let writeWords = addWords + editWords
+    private static let dateWords = ["今日", "明日", "明後日", "来週", "今週", "曜日", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜", "日曜"]
 
     /// 予定の語と、日・時の語が両方あるときだけ拾う。書き込みの依頼は拾わない（LLM に任せる）。
     public static func match(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Query? {
         let t = normalize(text)
-        guard scheduleWords.contains(where: t.contains), !writeWords.contains(where: t.contains) else { return nil }
+        let hasSchedule = scheduleWords.contains(where: t.contains)
+        // 書き込み系の発話は、LLM に回さない（実際には何もしていないのに「登録しました」と言わせない）
+        if hasSchedule && addWords.contains(where: t.contains) { return .writeUnsupported }
+        let hasDate = dateWords.contains(where: t.contains) || t.firstMatch(of: #/\d{1,2}月\d{1,2}日|\d{1,2}時/#) != nil
+        if editWords.contains(where: t.contains) && (hasSchedule || hasDate) { return .writeUnsupported }
+        guard hasSchedule, !writeWords.contains(where: t.contains) else { return nil }
         let cal = calendar
         let today = cal.startOfDay(for: now)
         func day(_ n: Int) -> Date { cal.date(byAdding: .day, value: n, to: today)! }
@@ -125,6 +136,8 @@ public struct ScheduleRouter: Sendable {
             }
             if all.count > 3 { s += "ほか、\(all.count - 3)件あります。" }
             return s
+        case .writeUnsupported:
+            return "[困り]予定の追加や変更、削除は、まだできません。今日、明日、日付で、予定を聞くことならできます。"
         case .unsupported:
             return "[困り]その期間の予定は、まだ確認できません。今日、明日、日付、曜日、今週、来週で聞いてください。"
         case .next:
@@ -212,7 +225,7 @@ public struct ScheduleRouter: Sendable {
         guard source.isAuthorized else {
             return "[困り]カレンダーの許可が、まだありません。システム設定のプライバシーとセキュリティで、許可してください。"
         }
-        if q == .unsupported { return Self.speak(q, events: [], now: now, calendar: calendar) }
+        if q == .unsupported || q == .writeUnsupported { return Self.speak(q, events: [], now: now, calendar: calendar) }
         let start = calendar.startOfDay(for: now)
         let range: (Date, Date)
         switch q {
