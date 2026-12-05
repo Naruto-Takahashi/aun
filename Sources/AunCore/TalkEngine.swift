@@ -34,7 +34,8 @@ public final class TalkEngine: @unchecked Sendable {
     private var history: [ChatMessage] = []
     private var respondTask: Task<Void, Never>?
     private var routeTask: Task<Void, Never>?
-    private var aizuchi: [VoicevoxClient.Result] = []
+    private var aizuchi: [String: VoicevoxClient.Result] = [:]     // AizuchiChoice.key → 声
+    private var spokenAizuchi: AizuchiChoice?                     // 今回の返事の前に言った相槌
     private let lock = NSLock()
     private var played: [String] = []
 
@@ -51,7 +52,7 @@ public final class TalkEngine: @unchecked Sendable {
         try await StreamingRecognizer.prepareModel()
         await llm.warmUp()
         if useAizuchi {
-            for t in ["うん、", "はい、", "えっと、"] { if let r = try? await tts.synthesize(t) { aizuchi.append(r) } }
+            for c in AizuchiPicker.all { if let r = try? await tts.synthesize(c.phrase, style: c.emotion.voiceStyle) { aizuchi[c.key] = r } }
         }
         _ = await schedule.requestAccess()      // 初回はカレンダーの許可ダイアログが出る。断られても、予定以外は使える
         try player.start()
@@ -90,9 +91,14 @@ public final class TalkEngine: @unchecked Sendable {
         if let buffers { for b in buffers { rec.feed(b) } } else { mic.stop() }
         timer.mark("keyup")
         recognizer = nil
-        if useAizuchi, let a = aizuchi.randomElement() {
+        spokenAizuchi = nil
+        // 話した内容（認識の暫定結果）から、相槌を選ぶ。声色も表情も揃えて、口も動かす
+        if useAizuchi, let c = AizuchiPicker.pick(rec.partialText), let a = aizuchi[c.key] {
             timer.mark("aizuchi")
-            player.enqueue(samples: a.samples, sampleRate: a.sampleRate, finished: { [timer] _ in timer.mark("aizuchi_end") })
+            spokenAizuchi = c
+            AunLog.write("相槌: \(c.phrase)（\(c.emotion.rawValue)） 暫定「\(rec.partialText)」")
+            let start = player.enqueue(samples: a.samples, sampleRate: a.sampleRate, finished: { [timer] _ in timer.mark("aizuchi_end") })
+            onSpeech?(start, a.moras, c.emotion, "")
         }
         let text: String
         do { text = try await rec.finish() } catch { onAssistantText?("認識に失敗しました: \(error)", false); state = .idle; return }
@@ -128,7 +134,9 @@ public final class TalkEngine: @unchecked Sendable {
         state = .responding
         if preset == nil { history.append(ChatMessage(role: "user", content: text)) }
         lock.withLock { played = [] }
-        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt())] + history
+        let said = preset == nil ? spokenAizuchi : nil
+        spokenAizuchi = nil
+        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt(aizuchi: said))] + history
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
