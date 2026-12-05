@@ -82,7 +82,7 @@ final class PetPresence: NSObject {
 
     /// 引っ込んでよければ、引っ込む。カーソルが乗っている間や、メニューを開いている間は、引っ込まず、少ししてもう一度見る。
     private func tryDismiss() {
-        guard enabled, isShown, !isExiting, !showcasing, !previewBusy, canDismiss() else { return }
+        guard enabled, isShown, !isExiting, !previewBusy, canDismiss() else { return }
         if pointerIsOver || menuOpen { scheduleDismiss(after: 1.5); return }
         exit()
     }
@@ -252,7 +252,7 @@ final class PetPresence: NSObject {
     private var previewBusy = false
     /// 選んだ動きを、見せる（出ていれば一度引っ込み、隠れていれば一度出てから）。
     func preview(_ m: Motion) {
-        cancelDismiss(); showcaseGen += 1; previewBusy = true
+        cancelDismiss(); motionGen += 1; previewBusy = true
         let finish = { [self] in previewBusy = false; scheduleDismiss(after: 3) }
         let wait = { [self] (_ work: @escaping () -> Void) in after(1.0, work) }
         switch m {
@@ -380,15 +380,6 @@ final class PetPresence: NSObject {
         if let v = choose([(.peekSide, 35, Visit.side), (.peekBottom, 20, .bottom), (.peekDouble, 15, .doubleTake), (.peekCross, 15, .cross), (.peekFull, 15, .full)]) { peek(v) }
     }
 
-    private var previewIndex = 0
-    /// 動きの確認用: 隠れてから、順番に、いろいろな訪問を見せる。
-    func previewPeek() {
-        cancelDismiss()
-        let v = Visit.allCases[previewIndex % Visit.allCases.count]; previewIndex += 1
-        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 2.4 / speed) { [self] in MainActor.assumeIsolated { peek(v) } } }
-        else { peek(v) }
-    }
-
     func peek(_ v: Visit) {
         guard !isShown else { return }
         if v == .full { visit(); return }
@@ -448,57 +439,15 @@ final class PetPresence: NSObject {
         }
     }
 
-    // MARK: 全部の動きを見る
+    // MARK: 動きを見せる（設定の「動き」から）
 
-    private var showcasing = false
-    private var showcaseGen = 0
-    private lazy var caption = CaptionWindow()
-
-    /// 登場・退場・覗きの全パターンを、説明を出しながら、順に見せる。
-    func showcase() {
-        cancelDismiss(); showcaseGen += 1; showcasing = true
-        let g = showcaseGen
-        typealias Step = (String, (@escaping () -> Void) -> Void)
-        var steps: [Step] = []
-        let exits = ExitStyle.allCases
-        for (i, st) in EnterStyle.allCases.enumerated() {
-            let ex = exits[i % exits.count]
-            steps.append(("登場「\(st.label)」", { [self] next in enter(style: st); motionDone = next }))
-            steps.append(("退場「\(ex.label)」", { [self] next in
-                after(1.2) { [self] in exit(style: ex); motionDone = next } }))
-        }
-        for v in [Visit.side, .bottom, .doubleTake, .cross] {
-            let name: String = switch v { case .side: "端から覗く"; case .bottom: "下から覗く"; case .doubleTake: "二度見して、覗く"; case .cross: "通りすがる"; case .full: "" }
-            steps.append(("覗き「\(name)」", { [self] next in peek(v); motionDone = next }))
-        }
-        func run(_ i: Int) {
-            guard g == showcaseGen else { return }
-            if i >= steps.count { finishShowcase(); return }
-            caption.show("\(i + 1) / \(steps.count)　\(steps[i].0)")
-            steps[i].1 { [self] in after(1.0) { run(i + 1) } }
-        }
-        let start = { [self] in after(0.4) { run(0) } }
-        if isShown { exit(style: .walk); motionDone = start } else { start() }
-    }
-
-    private func finishShowcase() {
-        showcasing = false
-        caption.show("おわり", hideAfter: 1.5)
-        if !enabled { enter(style: .walk) }
-    }
+    private var motionGen = 0
 
     private func after(_ seconds: Double, _ work: @escaping () -> Void) {
-        let gen = showcaseGen
+        let gen = motionGen
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds / max(speed, 0.2)) { [weak self] in
-            MainActor.assumeIsolated { if let self, gen == self.showcaseGen { work() } }
+            MainActor.assumeIsolated { if let self, gen == self.motionGen { work() } }
         }
-    }
-
-    /// 動きの確認用: 退場して、少ししてから登場する。
-    func preview() {
-        cancelDismiss()
-        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 4.0 / speed) { [self] in MainActor.assumeIsolated { enter() } } }
-        else { enter() }
     }
 
     // MARK: 毎フレームの駆動
@@ -517,35 +466,5 @@ final class PetPresence: NSObject {
     @objc private func frame(_ l: CADisplayLink) {
         guard let a = anim else { l.invalidate(); return }
         if !a.step(CACurrentMediaTime() - a.start) { l.invalidate(); link = nil; anim = nil }
-    }
-}
-
-
-/// 動きの名前を、画面の上に出す小さな表示。
-@MainActor
-final class CaptionWindow {
-    private let panel: NSPanel
-    private let label = NSTextField(labelWithString: "")
-    private var gen = 0
-    init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.isOpaque = false; panel.backgroundColor = .clear; panel.level = .statusBar
-        panel.ignoresMouseEvents = true; panel.hasShadow = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-        let box = NSVisualEffectView(frame: panel.contentView!.bounds)
-        box.material = .hudWindow; box.state = .active; box.wantsLayer = true; box.layer?.cornerRadius = 12
-        box.autoresizingMask = [.width, .height]
-        label.font = .systemFont(ofSize: 15, weight: .medium); label.alignment = .center
-        label.frame = NSRect(x: 12, y: 9, width: 396, height: 22); label.autoresizingMask = [.width]
-        box.addSubview(label); panel.contentView = box
-    }
-    func show(_ text: String, hideAfter: Double? = nil) {
-        gen += 1; let g = gen
-        label.stringValue = text
-        if let s = NSScreen.main {
-            panel.setFrameOrigin(NSPoint(x: s.frame.midX - 210, y: s.frame.maxY - 110))
-        }
-        panel.orderFrontRegardless()
-        if let h = hideAfter { DispatchQueue.main.asyncAfter(deadline: .now() + h) { [self] in MainActor.assumeIsolated { if g == gen { panel.orderOut(nil) } } } }
     }
 }
