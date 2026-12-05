@@ -22,7 +22,11 @@
 画面にキャラを出して話すには、`swift run aun-app --model qwen3:8b`（TTS サーバーは `scripts/tts_server.sh`）。キャラをクリックして話し始め、もう一度クリックで送信、応答中のクリックは割り込み。
 立ち絵は、PSD を `uv run --with psd-tools python scripts/psd_export.py <PSD> assets/whitecul` で書き出して使う。
 
-初回は、ターミナルにマイクの許可を求められる。
+どのアプリを使っていても、`⌃⌥Space` で、話し始め・送信・割り込みができる（許可は要らない）。
+
+`scripts/bundle.sh --install` で `~/Applications/aun.app` を作れる（立ち絵はアプリの中にコピーされる）。マイクの許可は、ターミナルではなく aun.app に付く。Finder から開いても、事前に Ollama と TTS サーバーを起動しておく必要がある。
+
+初回は、ターミナル（.app の場合は aun）にマイクの許可を求められる。
 
 ## キャラ素材
 
