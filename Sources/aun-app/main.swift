@@ -4,6 +4,7 @@ import AunCore
 // aun-app: キャラを画面に出す。
 //   aun-app                         … 常駐ウィンドウ（待機: まばたき・呼吸）
 //   aun-app [--model M]             … 会話（クリックかホットキーで話しかける）
+//   aun-app --announce "あと10分で、ゼミです。"  … 起動時に 1 度だけ、こちらから話しかける（声かけの確認用）
 //   aun-app --demo                  … TTS サーバーが要る。セリフを喋って、口パク・表情を確認する
 //   aun-app --snapshot out.png [--emotion 嬉しい] [--mouth a]  … 見た目を PNG に書き出して終了
 
@@ -116,6 +117,8 @@ if !args.contains("--demo") {
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
+    // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
+    let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? 10)
     // どのアプリを使っていても、ホットキーで話し始め／送信／割り込み（既定 ⌃⇧Space。--hotkey ctrl+cmd+j などで変えられる）
     let hotSpec = opt("--hotkey") ?? ProcessInfo.processInfo.environment["AUN_HOTKEY"] ?? "ctrl+shift+space"
     if let parsed = GlobalHotKey.parse(hotSpec) {
@@ -132,6 +135,8 @@ if !args.contains("--demo") {
             print("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で、このアプリ（aun、ターミナルから起動したときはそのターミナル）を許可してください。")
             exit(1)
         }
+        reminders.start()
+        if let a = opt("--announce") { try? await Task.sleep(for: .seconds(1)); engine.announce("[通常]" + a) }   // 声かけの確認用: 起動時に 1 度だけ言う
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
     }
 }

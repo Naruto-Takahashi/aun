@@ -7,8 +7,11 @@ public struct CalendarEvent: Sendable, Equatable {
     public let start: Date
     public let end: Date
     public let isAllDay: Bool
-    public init(title: String, start: Date, end: Date, isAllDay: Bool) {
+    /// 同じ予定を見分ける印（繰り返しの予定は、開始時刻まで含める）。
+    public let id: String
+    public init(title: String, start: Date, end: Date, isAllDay: Bool, id: String? = nil) {
         self.title = title; self.start = start; self.end = end; self.isAllDay = isAllDay
+        self.id = id ?? "\(title)@\(start.timeIntervalSince1970)"
     }
 }
 
@@ -36,7 +39,8 @@ public final class EventKitSchedule: ScheduleSource, @unchecked Sendable {
         guard isAuthorized else { return [] }
         let pred = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: pred).map {
-            CalendarEvent(title: $0.title ?? "", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay)
+            CalendarEvent(title: $0.title ?? "", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay,
+                          id: "\($0.eventIdentifier ?? $0.title ?? "")@\($0.startDate.timeIntervalSince1970)")
         }
     }
 }
