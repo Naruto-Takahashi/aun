@@ -77,16 +77,39 @@ if args.contains("--demo") {
             guard let r = try? await tts.synthesize(text, style: emotion.voiceStyle) else { continue }
             print("[\(emotion.rawValue)] \(text)")
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                player.enqueue(samples: r.samples, sampleRate: r.sampleRate, started: {
-                    let now = ContinuousClock.now
-                    DispatchQueue.main.async { view.startSpeech(start: now, moras: r.moras) }
-                }, finished: { _ in cont.resume() })
+                let start = player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { _ in cont.resume() })
+                DispatchQueue.main.async { view.queueSpeech(start: start, moras: r.moras) }
             }
             try? await Task.sleep(for: .milliseconds(700))
         }
         view.set(emotion: .neutral)
         try? await Task.sleep(for: .seconds(1))
         exit(0)
+    }
+}
+if !args.contains("--demo") {
+    // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
+    let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", useAizuchi: !args.contains("--no-aizuchi"))
+    func ui(_ f: @escaping @Sendable () -> Void) { DispatchQueue.main.async(execute: f) }
+    engine.onState = { st in ui {
+        view.setListening(st == .listening)
+        if st == .idle { view.set(emotion: .neutral) }
+    } }
+    engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
+    engine.onEmotion = { e in print("  （表情: \(e.rawValue)）"); ui { view.set(emotion: e) } }
+    engine.onSpeech = { start, moras in ui { view.queueSpeech(start: start, moras: moras) } }
+    engine.onAssistantText = { text, interrupted in print("WhiteCUL: \(text.isEmpty ? "（応答なし）" : text)\(interrupted ? " …（割り込み）" : "")") }
+    engine.onTiming = { print("  ⏱ \($0)") }
+    engine.onInterrupt = { ui { view.stopSpeech() } }
+    view.onClick = { Task { await engine.toggle() } }
+    Task {
+        print("準備中…（音声認識モデル、LLM、相槌）")
+        do { try await engine.setup() } catch { print(error.localizedDescription); exit(1) }
+        guard await engine.authorizeMic() else {
+            print("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で、このターミナルを許可してください。")
+            exit(1)
+        }
+        print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
     }
 }
 app.run()

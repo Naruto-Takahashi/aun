@@ -19,6 +19,9 @@
 2. VOICEVOX Core（[利用規約](https://voicevox.hiroshiba.jp/term/)に同意のうえ）を `models/voicevox_core/` に、公式の wheel を `models/` に置く（ダウンローダーの手順は [ADR-0004](docs/adr/0004-tts-voicevox-core.md) と [docs/bench](docs/bench/)）。
 3. `scripts/talk.sh` を実行する。Enter で話し始め、もう一度 Enter で送信。応答中の Enter は割り込み。`q` で終了。
 
+画面にキャラを出して話すには、`swift run aun-app --model qwen3:8b`（TTS サーバーは `scripts/tts_server.sh`）。キャラをクリックして話し始め、もう一度クリックで送信、応答中のクリックは割り込み。
+立ち絵は、PSD を `uv run --with psd-tools python scripts/psd_export.py <PSD> assets/whitecul` で書き出して使う。
+
 初回は、ターミナルにマイクの許可を求められる。
 
 ## キャラ素材
