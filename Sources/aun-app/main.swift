@@ -78,7 +78,7 @@ if args.contains("--demo") {
             print("[\(emotion.rawValue)] \(text)")
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 let start = player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { _ in cont.resume() })
-                DispatchQueue.main.async { view.queueSpeech(start: start, moras: r.moras) }
+                DispatchQueue.main.async { view.queueSpeech(start: start, moras: r.moras, emotion: emotion) }
             }
             try? await Task.sleep(for: .milliseconds(700))
         }
@@ -98,8 +98,8 @@ if !args.contains("--demo") {
         if st == .idle { view.set(emotion: .neutral) }
     } }
     engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
-    engine.onEmotion = { e in print("  （表情: \(e.rawValue)）"); ui { view.set(emotion: e) } }
-    engine.onSpeech = { start, moras in ui { view.queueSpeech(start: start, moras: moras) } }
+    engine.onEmotion = { e in print("  （表情: \(e.rawValue)）") }
+    engine.onSpeech = { start, moras, e in ui { view.queueSpeech(start: start, moras: moras, emotion: e) } }
     engine.onAssistantText = { text, interrupted in print("WhiteCUL: \(text.isEmpty ? "（応答なし）" : text)\(interrupted ? " …（割り込み）" : "")") }
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech() } }

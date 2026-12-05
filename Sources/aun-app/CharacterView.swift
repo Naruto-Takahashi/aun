@@ -38,7 +38,8 @@ final class CharacterView: NSView {
     private(set) var look = Look()
     private var mouthOverride: MouthShape?
     private var blinkTimer: Timer?
-    private var segments: [(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora])] = []
+    private var segments: [(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora], emotion: Emotion)] = []
+    private var shownEmotion: Emotion?
     private var link: CADisplayLink?
     /// 音声の出力遅延ぶん、口を遅らせる（秒）。
     var lipSyncDelay = 0.04
@@ -144,8 +145,8 @@ final class CharacterView: NSView {
     // MARK: 口パク
 
     /// チャンクの再生開始の予定時刻とモーラを渡す。積まれた順に、終わるまで口を動かす。
-    func queueSpeech(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora]) {
-        segments.append((start, moras))
+    func queueSpeech(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora], emotion: Emotion) {
+        segments.append((start, moras, emotion))
         if link == nil {
             let l = displayLink(target: self, selector: #selector(tick(_:)))
             l.add(to: .main, forMode: .common)
@@ -154,7 +155,7 @@ final class CharacterView: NSView {
     }
 
     func stopSpeech() {
-        segments.removeAll()
+        segments.removeAll(); shownEmotion = nil
         link?.invalidate(); link = nil
         set(mouth: nil)
     }
@@ -167,6 +168,7 @@ final class CharacterView: NSView {
             if segments.isEmpty { stopSpeech() } else { set(mouth: nil) }
             return
         }
+        if shownEmotion != cur.emotion { shownEmotion = cur.emotion; set(emotion: cur.emotion) }   // その文の声が鳴り始めるときに、表情を替える
         let t = (now - cur.start).seconds - lipSyncDelay
         let shape = LipSync.shape(at: t, moras: cur.moras)
         set(mouth: shape == .closed ? nil : shape)
