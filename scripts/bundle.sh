@@ -53,7 +53,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-codesign --force --sign - "$APP"
+# 署名: 同じ証明書で署名すると、ビルドし直してもマイク・カレンダーの許可が引き継がれる（アドホック署名はビルドごとに別のアプリ扱い）。
+# 証明書は scripts/make_signing_cert.sh で 1 回だけ作る。なければアドホック署名にする。
+IDENTITY="aun local signing"
+if security find-identity -p codesigning | grep -q "$IDENTITY"; then
+  codesign --force --sign "$IDENTITY" "$APP"
+else
+  echo "注意: 署名用の証明書がないので、アドホック署名にします（ビルドのたびに許可を求められます）。scripts/make_signing_cert.sh で作れます。"
+  codesign --force --sign - "$APP"
+fi
 echo "built: $APP ($(du -sh "$APP" | cut -f1))"
 
 if [[ "${1:-}" == "--install" ]]; then
