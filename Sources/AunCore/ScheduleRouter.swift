@@ -38,31 +38,17 @@ public struct ScheduleRouter: Sendable {
         // 対応していない期間は、LLM に回さず、確認できないと答える
         if ["来月", "再来週", "先週", "今月", "来年", "去年", "週末", "さ来週", "先月"].contains(where: t.contains) { return .unsupported }
 
+        let resolver = DateResolver(now: now, calendar: calendar)
+        func resolved(_ spec: DateResolver.Spec) -> Query { if case .date(let d) = resolver.resolve(spec, mode: .read) { return .date(d) } else { return .unsupported } }
+
         // M月D日
-        if let m = t.firstMatch(of: #/(\d{1,2})月(\d{1,2})日/#), let mo = Int(m.1), let d = Int(m.2) {
-            guard var c = cal.date(from: DateComponents(year: cal.component(.year, from: today), month: mo, day: d)),
-                  cal.component(.month, from: c) == mo else { return .unsupported }
-            if c < day(-60) { c = cal.date(byAdding: .year, value: 1, to: c)! }   // だいぶ前なら、来年のこと
-            return .date(c)
-        }
+        if let m = t.firstMatch(of: #/(\d{1,2})月(\d{1,2})日/#), let mo = Int(m.1), let d = Int(m.2) { return resolved(.absolute(month: mo, day: d)) }
         // D日（月は今月。過ぎていれば来月）
-        if let m = t.firstMatch(of: #/(\d{1,2})日/#), let d = Int(m.1), (1...31).contains(d) {
-            let dc = cal.dateComponents([.year, .month], from: today)
-            guard var c = cal.date(from: DateComponents(year: dc.year, month: dc.month, day: d)),
-                  cal.component(.day, from: c) == d else { return .unsupported }
-            if c < today { c = cal.date(byAdding: .month, value: 1, to: c).flatMap { cal.date(from: DateComponents(year: cal.component(.year, from: $0), month: cal.component(.month, from: $0), day: d)) } ?? c }
-            return .date(c)
-        }
+        if let m = t.firstMatch(of: #/(\d{1,2})日/#), let d = Int(m.1), (1...31).contains(d) { return resolved(.dayOfMonth(d)) }
         // 曜日（来週火曜、火曜日、次の火曜）
         if let m = t.firstMatch(of: #/([月火水木金土日])曜/#), let idx = "日月火水木金土".firstIndex(of: Character(String(m.1))) {
             let wd = "日月火水木金土".distance(from: "日月火水木金土".startIndex, to: idx) + 1   // 1=日 … 7=土
-            let todayWd = cal.component(.weekday, from: today)
-            if t.contains("来週") {
-                let toMonday = (2 - todayWd + 7) % 7 == 0 ? 7 : (2 - todayWd + 7) % 7   // 次の月曜まで
-                let offset = toMonday + ((wd + 5) % 7)                                  // 月曜から数えた曜日の位置
-                return .date(day(offset))
-            }
-            return .date(day((wd - todayWd + 7) % 7))
+            return resolved(.weekday(wd, weeksAhead: t.contains("来週") ? 1 : 0))
         }
         if t.contains("今週") || t.contains("来週") {
             let todayWd = cal.component(.weekday, from: today)
@@ -71,8 +57,8 @@ public struct ScheduleRouter: Sendable {
             if t.contains("来週") { return .week(from: cal.date(byAdding: .day, value: 7, to: monday)!, to: cal.date(byAdding: .day, value: 14, to: monday)!) }
             return .week(from: today, to: cal.date(byAdding: .day, value: 7, to: monday)!)
         }
-        if t.contains("昨日") || t.contains("きのう") { return .date(day(-1)) }
-        if t.contains("明後日") || t.contains("あさって") { return .date(day(2)) }
+        if t.contains("昨日") || t.contains("きのう") { return resolved(.offset(-1)) }
+        if t.contains("明後日") || t.contains("あさって") { return resolved(.offset(2)) }
         if t.contains("明日") || t.contains("あした") { return .tomorrow }
         if ["次", "つぎ", "直近", "これから", "今から", "あと何分", "あとなんぷん", "あとどのくらい"].contains(where: t.contains) { return .next }
         if t.contains("今日") || t.contains("きょう") { return .today }
