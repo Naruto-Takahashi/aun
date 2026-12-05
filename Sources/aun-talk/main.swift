@@ -103,6 +103,7 @@ final class Talk: @unchecked Sendable {
             let (chunks, chunkCont) = AsyncStream<String>.makeStream()
             let producer = Task {
                 var chunker = Chunker()
+                chunker.cutFirstChunkEarly = args.contains("--early-chunk")
                 do {
                     for try await d in self.llm.stream(messages: messages) {
                         self.timer.mark("llm_first_token")
