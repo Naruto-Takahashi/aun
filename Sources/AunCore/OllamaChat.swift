@@ -34,7 +34,7 @@ public final class OllamaChat: @unchecked Sendable {
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     let body: [String: Any] = [
                         "model": model, "stream": true, "think": false, "keep_alive": "30m",
-                        "options": ["num_predict": maxTokens, "temperature": 0.6],
+                        "options": ["num_predict": maxTokens, "temperature": 0.8],
                         "messages": messages.map { ["role": $0.role, "content": $0.content] },
                     ]
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)

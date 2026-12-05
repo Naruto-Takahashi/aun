@@ -44,16 +44,7 @@ final class Talk: @unchecked Sendable {
 
     init(model: String) { llm = OllamaChat(model: model) }
 
-    func systemPrompt() -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ja_JP"); f.dateFormat = "yyyy年M月d日（E）HH:mm"
-        return """
-        あなたは「WhiteCUL」。落ち着いていて少し控えめだが、親しみやすい日本語の秘書。
-        返事は声で読み上げられるので、1〜2文、60文字以内で短く。記号・絵文字・箇条書きは使わない。
-        予定やタスクの内容は、まだ確認する手段がないので、知らないことは知らないと正直に言う。
-        現在は \(f.string(from: Date()))。
-        """
-    }
+    func systemPrompt() -> String { Persona.systemPrompt() }
 
     func setup() async throws {
         guard await tts.isUp() else {
