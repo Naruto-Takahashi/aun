@@ -3,6 +3,7 @@ import AunCore
 
 // aun-app: キャラを画面に出す。
 //   aun-app                         … 常駐ウィンドウ（待機: まばたき・呼吸）
+//   aun-app [--model M]             … 会話（クリックか ⌃⌥Space で話しかける）
 //   aun-app --demo                  … TTS サーバーが要る。セリフを喋って、口パク・表情を確認する
 //   aun-app --snapshot out.png [--emotion 嬉しい] [--mouth a]  … 見た目を PNG に書き出して終了
 
@@ -12,6 +13,8 @@ func opt(_ name: String) -> String? { args.firstIndex(of: name).flatMap { $0 + 1
 /// assets/whitecul を、カレントから親をたどって探す。
 func findAssets() -> URL? {
     if let e = ProcessInfo.processInfo.environment["AUN_ASSETS"] { return URL(fileURLWithPath: e) }
+    if let r = Bundle.main.resourceURL?.appendingPathComponent("whitecul"),
+       FileManager.default.fileExists(atPath: r.appendingPathComponent("manifest.json").path) { return r }   // .app に入れた立ち絵
     var dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     for _ in 0..<6 {
         let c = dir.appendingPathComponent("assets/whitecul")
@@ -96,7 +99,7 @@ if args.contains("--demo") {
 
 if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
-    let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", useAizuchi: !args.contains("--no-aizuchi"))
+    let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"))
     engine.onState = { st in ui {
         view.setListening(st == .listening)
         if st == .responding { bubble.begin() }
@@ -112,11 +115,14 @@ if !args.contains("--demo") {
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
+    // どのアプリを使っていても、⌃⌥Space で話し始め／送信／割り込み
+    let hotKey = GlobalHotKey { Task { await engine.toggle() } }
+    print(hotKey == nil ? "ホットキー（⌃⌥Space）を登録できませんでした。他のアプリが使っているかもしれません。" : "ホットキー: ⌃⌥Space で、話し始め／送信／割り込み")
     Task {
         print("準備中…（音声認識モデル、LLM、相槌）")
         do { try await engine.setup() } catch { print(error.localizedDescription); exit(1) }
         guard await engine.authorizeMic() else {
-            print("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で、このターミナルを許可してください。")
+            print("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で、このアプリ（aun、ターミナルから起動したときはそのターミナル）を許可してください。")
             exit(1)
         }
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
