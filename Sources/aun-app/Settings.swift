@@ -13,6 +13,8 @@ enum Prefs {
     static var callEdge: Bool { get { d.object(forKey: "callEdge") as? Bool ?? true } set { d.set(newValue, forKey: "callEdge") } }
     static var motionSpeed: Double { get { d.object(forKey: "motionSpeed") as? Double ?? 0.6 } set { d.set(newValue, forKey: "motionSpeed") } }
     static var peek: Bool { get { d.object(forKey: "peek") as? Bool ?? true } set { d.set(newValue, forKey: "peek") } }
+    /// 使わない動き（動きの名前の集まり）。
+    static var disabledMotions: Set<String> { get { Set(d.stringArray(forKey: "disabledMotions") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "disabledMotions") } }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 
@@ -70,9 +72,18 @@ final class SettingsMenu: NSObject {
         let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
         prev.target = self
         menu.addItem(prev)
-        let all = NSMenuItem(title: "動きを全パターン見る", action: #selector(showcaseMotion), keyEquivalent: "")
-        all.target = self
-        menu.addItem(all)
+        let mo = NSMenuItem(title: "使う動きを選ぶ（選ぶと見せます）", action: nil, keyEquivalent: "")
+        let msub = NSMenu()
+        for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
+            let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); h.isEnabled = false; msub.addItem(h)
+            for m in group {
+                let it = NSMenuItem(title: m.label, action: #selector(toggleMotion(_:)), keyEquivalent: "")
+                it.target = self; it.representedObject = m.rawValue; it.state = presence.isEnabled(m) ? .on : .off; it.indentationLevel = 1
+                msub.addItem(it)
+            }
+            msub.addItem(.separator())
+        }
+        mo.submenu = msub; menu.addItem(mo)
         menu.addItem(.separator())
 
         let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
@@ -135,7 +146,12 @@ final class SettingsMenu: NSObject {
     @objc private func previewPeek() { presence.previewPeek() }
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
     @objc private func previewMotion() { presence.preview() }
-    @objc private func showcaseMotion() { presence.showcase() }
+    @objc private func toggleMotion(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let m = PetPresence.Motion(rawValue: raw) else { return }
+        let on = !presence.isEnabled(m)
+        presence.setEnabled(m, on)
+        if on { presence.preview(m) }
+    }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
     @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
     @objc private func pickCalendar(_ s: NSMenuItem) {

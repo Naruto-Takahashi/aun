@@ -82,7 +82,7 @@ final class PetPresence: NSObject {
 
     /// 引っ込んでよければ、引っ込む。カーソルが乗っている間や、メニューを開いている間は、引っ込まず、少ししてもう一度見る。
     private func tryDismiss() {
-        guard enabled, isShown, !isExiting, !showcasing, canDismiss() else { return }
+        guard enabled, isShown, !isExiting, !showcasing, !previewBusy, canDismiss() else { return }
         if pointerIsOver || menuOpen { scheduleDismiss(after: 1.5); return }
         exit()
     }
@@ -209,6 +209,72 @@ final class PetPresence: NSObject {
         window.orderFrontRegardless()
     }
 
+    // MARK: 使う動きの選択
+
+    /// 選べる動き。使わない動きは、保存しておく（人によっては、嫌な動きもあるので）。
+    enum Motion: String, CaseIterable {
+        case enterWalk, enterPeekWalk, enterJump, enterPop
+        case exitWalk, exitJump, exitFade
+        case peekSide, peekBottom, peekDouble, peekCross, peekFull
+        static let enters: [Motion] = [.enterWalk, .enterPeekWalk, .enterJump, .enterPop]
+        static let exits: [Motion] = [.exitWalk, .exitJump, .exitFade]
+        static let peeks: [Motion] = [.peekSide, .peekBottom, .peekDouble, .peekCross, .peekFull]
+        var label: String {
+            switch self {
+            case .enterWalk: EnterStyle.walk.label
+            case .enterPeekWalk: EnterStyle.peekWalk.label
+            case .enterJump: EnterStyle.jump.label
+            case .enterPop: EnterStyle.pop.label
+            case .exitWalk: ExitStyle.walk.label
+            case .exitJump: ExitStyle.jump.label
+            case .exitFade: ExitStyle.fade.label
+            case .peekSide: "端から覗く"
+            case .peekBottom: "下から覗く"
+            case .peekDouble: "二度見して覗く"
+            case .peekCross: "通りすがる"
+            case .peekFull: "全身で来て、手を挙げる"
+            }
+        }
+    }
+    func isEnabled(_ m: Motion) -> Bool { !Prefs.disabledMotions.contains(m.rawValue) }
+    func setEnabled(_ m: Motion, _ on: Bool) {
+        var d = Prefs.disabledMotions
+        if on { d.remove(m.rawValue) } else { d.insert(m.rawValue) }
+        Prefs.disabledMotions = d
+    }
+    /// 使う動きの中から、重みをつけて選ぶ。1 つも使えなければ nil。
+    private func choose<T>(_ items: [(Motion, Int, T)]) -> T? {
+        let ok = items.filter { isEnabled($0.0) }
+        var r = Int.random(in: 0..<max(1, ok.reduce(0) { $0 + $1.1 }))
+        for i in ok { if r < i.1 { return i.2 }; r -= i.1 }
+        return nil
+    }
+
+    private var previewBusy = false
+    /// 選んだ動きを、見せる（出ていれば一度引っ込み、隠れていれば一度出てから）。
+    func preview(_ m: Motion) {
+        cancelDismiss(); showcaseGen += 1; previewBusy = true
+        let finish = { [self] in previewBusy = false; scheduleDismiss(after: 3) }
+        let wait = { [self] (_ work: @escaping () -> Void) in after(1.0, work) }
+        switch m {
+        case .enterWalk, .enterPeekWalk, .enterJump, .enterPop:
+            let st: EnterStyle = m == .enterWalk ? .walk : m == .enterPeekWalk ? .peekWalk : m == .enterJump ? .jump : .pop
+            let go = { [self] in enter(style: st); motionDone = finish }
+            if isShown { exit(style: .walk); motionDone = { wait(go) } } else { go() }
+        case .exitWalk, .exitJump, .exitFade:
+            let st: ExitStyle = m == .exitWalk ? .walk : m == .exitJump ? .jump : .fade
+            let go = { [self] in exit(style: st); motionDone = finish }
+            if isShown { go() } else { enter(style: .walk); motionDone = { wait(go) } }
+        case .peekSide, .peekBottom, .peekDouble, .peekCross, .peekFull:
+            let v: Visit = m == .peekSide ? .side : m == .peekBottom ? .bottom : m == .peekDouble ? .doubleTake : m == .peekCross ? .cross : .full
+            let go = { [self] in
+                if v == .full { enter(style: .walk); motionDone = { [self] in after(1.5) { [self] in exit(style: .walk); motionDone = finish } } }
+                else { peek(v); motionDone = finish }
+            }
+            if isShown { exit(style: .walk); motionDone = { wait(go) } } else { go() }
+        }
+    }
+
     // MARK: 登場
 
     enum EnterStyle: CaseIterable {
@@ -243,7 +309,7 @@ final class PetPresence: NSObject {
             return
         }
         let r = Int.random(in: 0..<100)
-        let style = forced ?? (r < 35 ? .walk : r < 55 ? .peekWalk : r < 80 ? .jump : .pop)
+        let style = forced ?? choose([(.enterWalk, 35, EnterStyle.walk), (.enterPeekWalk, 20, .peekWalk), (.enterJump, 25, .jump), (.enterPop, 20, .pop)]) ?? .walk
         switch style {
         case .walk:                                         // 歩いて入ってくる
             prepare(x: offX(s), y: hy)
@@ -289,8 +355,7 @@ final class PetPresence: NSObject {
         let bow = Phase(Tune.bow, start: { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.25) }) { u in
             Frame(x: hx, y: hy, sy: 1 - Tune.bowDepth * sin(.pi * u))                  // 片手を挙げて、会釈
         }
-        let r = Int.random(in: 0..<100)
-        let style = forced ?? (r < 50 ? .walk : r < 80 ? .jump : .fade)
+        let style = forced ?? choose([(.exitWalk, 50, ExitStyle.walk), (.exitJump, 30, .jump), (.exitFade, 20, .fade)]) ?? .walk
         let done = { [self] in finishHidden(); notifyDone() }
         switch style {
         case .walk:                                         // 歩いて出ていく
@@ -334,8 +399,7 @@ final class PetPresence: NSObject {
 
     /// 訪問の種類を、重みをつけて選ぶ。
     func visitRandom() {
-        let r = Int.random(in: 0..<100)
-        peek(r < 35 ? .side : r < 55 ? .bottom : r < 70 ? .doubleTake : r < 85 ? .cross : .full)
+        if let v = choose([(.peekSide, 35, Visit.side), (.peekBottom, 20, .bottom), (.peekDouble, 15, .doubleTake), (.peekCross, 15, .cross), (.peekFull, 15, .full)]) { peek(v) }
     }
 
     private var previewIndex = 0
