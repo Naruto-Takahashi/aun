@@ -16,6 +16,22 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/aun-app "$APP/Contents/MacOS/aun-app"
 rsync -a assets/whitecul/ "$APP/Contents/Resources/whitecul/"
 
+# VOICEVOX Core（C API 直結で WhiteCUL を合成する）。ライセンス・利用規約の文書も一緒に入れる（クレジット表記が条件）。
+V=models/voicevox_core
+if [[ -f $V/c_api/lib/libvoicevox_core.dylib ]]; then
+  R="$APP/Contents/Resources/voicevox_core"
+  mkdir -p "$R/c_api" "$R/onnxruntime" "$R/models/vvms"
+  rsync -a "$V/c_api/lib" "$V/c_api/LICENSE" "$V/c_api/README.txt" "$V/c_api/VERSION" "$R/c_api/"
+  rsync -a "$V/onnxruntime/" "$R/onnxruntime/"
+  rsync -a "$V/dict" "$R/"
+  cp "$V/models/TERMS.txt" "$V/models/README.txt" "$R/models/"
+  for f in "$V"/models/vvms/*.vvm; do        # WhiteCUL を含む声のモデルを 1 つだけ入れる
+    if unzip -p "$f" metas.json 2>/dev/null | grep -q WhiteCUL; then cp "$f" "$R/models/vvms/"; break; fi   # VoicevoxNative も、最初に見つかった 1 つを読む
+  done
+else
+  echo "models/voicevox_core がないので、VOICEVOX Core は入れません（TTS サーバーが要ります）" >&2
+fi
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

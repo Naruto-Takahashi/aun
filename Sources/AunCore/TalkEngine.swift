@@ -17,7 +17,8 @@ public final class TalkEngine: @unchecked Sendable {
     public var onInterrupt: (@Sendable () -> Void)?
 
     public let llm: OllamaChat
-    public let tts = VoicevoxClient()
+    /// 声の合成。VOICEVOX Core が見つかれば C API 直結、なければ localhost の TTS サーバー（scripts/tts_server.sh）。
+    public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     public let player = AudioPlayer()
     public let useAizuchi: Bool
     public private(set) var state = State.idle { didSet { onState?(state) } }
@@ -38,7 +39,7 @@ public final class TalkEngine: @unchecked Sendable {
 
     public func setup() async throws {
         guard await tts.isUp() else {
-            throw NSError(domain: "aun", code: 10, userInfo: [NSLocalizedDescriptionKey: "TTS サーバーが起動していません。scripts/tts_server.sh を実行してください。"])
+            throw NSError(domain: "aun", code: 10, userInfo: [NSLocalizedDescriptionKey: "VOICEVOX Core が見つからず、TTS サーバーも起動していません。models/voicevox_core を置くか、scripts/tts_server.sh を実行してください。"])
         }
         try await StreamingRecognizer.prepareModel()
         await llm.warmUp()

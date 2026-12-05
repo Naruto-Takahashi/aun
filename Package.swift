@@ -11,7 +11,8 @@ let package = Package(
         .executable(name: "aun-app", targets: ["aun-app"]),
     ],
     targets: [
-        .target(name: "AunCore"),
+        .target(name: "CVoicevox"),
+        .target(name: "AunCore", dependencies: ["CVoicevox"]),
         .executableTarget(name: "aun-bench", dependencies: ["AunCore"]),
         .executableTarget(name: "aun-talk", dependencies: ["AunCore"]),
         .executableTarget(name: "aun-app", dependencies: ["AunCore"]),
