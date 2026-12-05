@@ -12,7 +12,7 @@ final class PetPresence: NSObject {
         static let enterSpring = (zeta: 0.72, omega: 12.0)     // 行き過ぎが約 3%（小さく戻る）
         static let enterLean = 0.11                            // 入るときの前傾（rad）
         static let landAt = 0.34, landDepth = 0.05             // 着地の沈み込み
-        static let bow = 0.5, bowDepth = 0.05                  // 会釈
+        static let bow = 0.75, bowDepth = 0.05                  // 会釈
         static let anticipate = 0.18, anticipateDist = 14.0, anticipateLean = 0.05
         static let exitTime = 0.42, exitLean = 0.10            // 出ていくときの前傾
     }
@@ -115,19 +115,25 @@ final class PetPresence: NSObject {
         window.orderFrontRegardless()
         let (z, w0) = Tune.enterSpring
         let wd = w0 * (1 - z * z).squareRoot()
-        var restored = false
+        var restored = false, waved = false
+        var lastX = window.frame.origin.x, lastRaw = 0.0
         run { [self] raw in
             let t = raw * speed
+            let dt = raw - lastRaw; lastRaw = raw
             let p = 1 - exp(-z * w0 * t) * (cos(wd * t) + z * w0 / wd * sin(wd * t))      // 減衰バネ
-            window.setFrameOrigin(NSPoint(x: fromX + (toX - fromX) * p, y: y))
+            let nx = fromX + (toX - fromX) * p
+            window.setFrameOrigin(NSPoint(x: nx, y: y))
+            if dt > 0 { view.driveHair(vx: (nx - lastX) / dt, dt: dt) }
+            lastX = nx
             window.alphaValue = min(1, t / 0.15)
             let lean = Tune.enterLean * (1 - p) * min(1, span / 300)
             var sy = 1.0, sx = 1.0
             let u = (t - Tune.landAt) / 0.45
             if u > 0 && u < 1 { let d = exp(-4 * u) * sin(2 * .pi * 1.2 * u); sy = 1 - Tune.landDepth * d; sx = 1 + Tune.landDepth * 0.5 * d }
             view.setPose(rot: CGFloat(Double(s) * lean), sx: CGFloat(sx), sy: CGFloat(sy))
+            if t > Tune.landAt && !waved { waved = true; view.armGesture(.palms, hold: 1.3, wave: true) }      // 着いたら、手を振る
             if t > 0.9 && !restored { restored = true; if shouldRestoreEmotion() { view.set(emotion: .neutral) } }
-            if t >= 1.0 { window.setFrameOrigin(NSPoint(x: toX, y: y)); window.alphaValue = 1; view.setPose(); return false }
+            if t >= 1.0 { window.setFrameOrigin(NSPoint(x: toX, y: y)); window.alphaValue = 1; view.setPose(); view.settleHair(); return false }
             return true
         }
     }
@@ -139,11 +145,14 @@ final class PetPresence: NSObject {
         let s = side, y = home.y, x0 = home.x
         let back = x0 - s * Tune.anticipateDist
         let end = offX(s)
-        view.set(emotion: .happy)                       // 会釈して
+        view.set(emotion: .happy)                       // 手を振って、会釈して
+        view.armGesture(.palms, hold: 1.25, wave: true)
         let tAnt = Tune.bow, tOut = Tune.bow + Tune.anticipate
         let total = tOut + Tune.exitTime
+        var lastX = x0, lastRaw = 0.0
         run { [self] raw in
             let t = raw * speed
+            let dt = raw - lastRaw; lastRaw = raw
             var x = x0, rot = 0.0, sy = 1.0, alpha = 1.0
             if t < Tune.bow {
                 sy = 1 - Tune.bowDepth * sin(.pi * t / Tune.bow)
@@ -158,12 +167,14 @@ final class PetPresence: NSObject {
                 alpha = 1 - max(0, (q - 0.55) / 0.45)
             }
             window.setFrameOrigin(NSPoint(x: x, y: y))
+            if dt > 0 { view.driveHair(vx: (x - lastX) / dt, dt: dt) }
+            lastX = x
             window.alphaValue = CGFloat(alpha)
             view.setPose(rot: CGFloat(rot), sx: 1, sy: CGFloat(sy))
             if t >= total {
                 isShown = false; isExiting = false
                 window.orderOut(nil)
-                window.alphaValue = 1; view.setPose(); view.set(emotion: .neutral)
+                window.alphaValue = 1; view.setPose(); view.settleHair(); view.set(emotion: .neutral)
                 window.setFrameOrigin(NSPoint(x: x0, y: y))
                 return false
             }

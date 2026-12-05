@@ -38,6 +38,9 @@ final class CharacterView: NSView {
     private let body = CALayer(), breath = CALayer()
     private var idleTimer: Timer?
     private var thinking = false
+    private var armPose = ArmPose.basic
+    private var armToken = 0
+    private var hairAngle: CGFloat = 0, hairVelocity: CGFloat = 0
     private var layers: [String: CALayer] = [:]     // "!口/*ほほえみ" のようなパスで引く
     private(set) var look = Look()
     private var mouthOverride: MouthShape?
@@ -156,7 +159,10 @@ final class CharacterView: NSView {
             for (k, l) in layers where k.hasPrefix(prefix) { l.isHidden = !keys.contains(k) }
         }
         // 常に表示するもの
-        for k in ["!後髪", "!体", "!左腕/*基本", "!右腕/*基本", "!顔色など/鼻"] { layers[k]?.isHidden = false }
+        for k in ["!後髪", "!体", "!顔色など/鼻"] { layers[k]?.isHidden = false }
+        let (lArm, rArm) = armPose.keys
+        show(["!左腕/*\(lArm)"], prefix: "!左腕/")
+        show(["!右腕/*\(rArm)"], prefix: "!右腕/")
         // 目
         var eyeKeys: Set<String> = []
         switch blinking ? Look.Eyes.closed("なごみ") : look.eyes {
@@ -207,23 +213,136 @@ final class CharacterView: NSView {
     }
 
     // 腕: 肩を支点に、体とは別の周期（5.3 秒）で、ごくわずかに振れる。体より遅れて動く「余韻」になる。
+    // 垂らした腕（基本）は肩が上、上げた腕（手のひら・手の甲・指さし）は肩が下にあるので、支点を分ける。
     private func swayArms() {
-        for (key, sign) in [("!左腕/", 1.0), ("!右腕/", -1.0)] {
-            for (name, l) in layers where name.hasPrefix(key) {
-                let f = l.frame
-                CATransaction.begin(); CATransaction.setDisableActions(true)
-                l.anchorPoint = CGPoint(x: 0.5, y: 0.93)                        // 肩のあたり
-                l.position = CGPoint(x: f.midX, y: f.minY + f.height * 0.93)
-                CATransaction.commit()
-                let a = CABasicAnimation(keyPath: "transform.rotation.z")
-                a.fromValue = -sign * 0.006; a.toValue = sign * 0.010           // 約 -0.3° 〜 +0.6°
-                a.duration = 5.3; a.autoreverses = true; a.repeatCount = .infinity
-                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                a.beginTime = CACurrentMediaTime() + 0.4
-                a.fillMode = .backwards
-                l.add(a, forKey: "armSway")
+        for (name, l) in layers where name.hasPrefix("!左腕/") || name.hasPrefix("!右腕/") {
+            let basic = name.hasSuffix("*基本")
+            setAnchor(l, y: basic ? 0.93 : 0.1)
+            guard basic else { continue }
+            let sign = name.hasPrefix("!左腕/") ? 1.0 : -1.0
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = -sign * 0.006; a.toValue = sign * 0.010           // 約 -0.3° 〜 +0.6°
+            a.duration = 5.3; a.autoreverses = true; a.repeatCount = .infinity
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            a.beginTime = CACurrentMediaTime() + 0.4
+            a.fillMode = .backwards
+            l.add(a, forKey: "armSway")
+        }
+        // 髪: 頭のあたりを支点にする（動きに遅れてなびく）
+        if let h = layers["!後髪"] { setAnchor(h, y: 0.88) }
+        swayHairIdle()
+    }
+
+    /// 見た目の位置を変えずに、レイヤーの支点を移す（y: 下からの割合）。
+    private func setAnchor(_ l: CALayer, y: CGFloat) {
+        let f = l.frame
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        l.anchorPoint = CGPoint(x: 0.5, y: y)
+        l.position = CGPoint(x: f.midX, y: f.minY + f.height * y)
+        CATransaction.commit()
+    }
+
+    // MARK: 腕の差分（手のひら・手の甲・指さし）
+
+    enum ArmPose {
+        case basic, palms, fists, point
+        var keys: (String, String) {
+            switch self {
+            case .basic: return ("基本", "基本")
+            case .palms: return ("手のひら", "手のひら")      // 両手を上げて、開く（あいさつ・驚き）
+            case .fists: return ("手の甲", "手の甲")          // 胸の前で、こぶし（がんばる・照れ）
+            case .point: return ("基本", "指さし")            // 右手で指さし（ここです）
             }
         }
+    }
+
+    /// 腕の差分に切り替えて、少しして戻す。`wave`: 手を振る。切り替えは、ぽんと跳ねるように見せて、つなぎ目を目立たなくする。
+    func armGesture(_ pose: ArmPose, hold: Double, wave: Bool = false) {
+        armToken += 1
+        let token = armToken
+        setArms(pose, wave: wave)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
+            guard let self, self.armToken == token else { return }
+            self.setArms(.basic, wave: false)
+        }
+    }
+
+    private func setArms(_ pose: ArmPose, wave: Bool) {
+        armPose = pose
+        apply()
+        let k = frame.height / 720
+        for (name, l) in layers where (name.hasPrefix("!左腕/") || name.hasPrefix("!右腕/")) && !l.isHidden {
+            let left = name.hasPrefix("!左腕/")
+            // 出現: 肩のほうから、少し縮んだ状態から戻る（バネ）
+            let pop = CASpringAnimation(keyPath: "transform.scale")
+            pop.fromValue = pose == .basic ? 1.04 : 0.9; pop.toValue = 1
+            pop.damping = 9; pop.stiffness = 220; pop.mass = 1
+            pop.duration = pop.settlingDuration
+            l.add(pop, forKey: "pop")
+            if wave && !name.hasSuffix("*基本") {
+                let w = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+                let sign: CGFloat = left ? 1 : -1
+                w.values = [0, 0.16, -0.12, 0.15, -0.10, 0.10, 0].map { $0 * sign }
+                w.keyTimes = [0, 0.16, 0.34, 0.52, 0.7, 0.86, 1]
+                w.duration = 1.0
+                w.timingFunctions = (0..<6).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
+                l.add(w, forKey: "wave")
+            }
+            _ = k
+        }
+        hairSwing(0.035)                    // 腕を動かすと、髪も少しなびく
+    }
+
+    // MARK: 髪の二次運動（動きに遅れて、揺れる）
+
+    /// 待機中の、ごくゆっくりした揺れ（周期 6.7 秒、±0.4°）。
+    private func swayHairIdle() {
+        guard let h = layers["!後髪"] else { return }
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = -0.004; a.toValue = 0.004
+        a.duration = 6.7; a.autoreverses = true; a.repeatCount = .infinity
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        h.add(a, forKey: "hairIdle")
+    }
+
+    /// 動かされたときの揺れ。`amplitude`（rad）から、減衰しながら、数回揺れて戻る。
+    func hairSwing(_ amplitude: CGFloat) {
+        guard let h = layers["!後髪"] else { return }
+        let n = 40, dur = 1.6
+        let values: [CGFloat] = (0...n).map { i in
+            let t = Double(i) / Double(n) * dur
+            return amplitude * CGFloat(exp(-2.6 * t) * sin(2 * .pi * 1.4 * t))
+        }
+        let a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        a.values = values; a.duration = dur; a.isAdditive = true
+        h.add(a, forKey: "hairSwing")
+    }
+
+    /// 体の横の動き（画面の点/秒）に遅れて、髪が傾く。毎フレーム呼ぶ。
+    func driveHair(vx: CGFloat, dt: Double) {
+        guard let h = layers["!後髪"] else { return }
+        let target = max(-0.14, min(0.14, -vx * 0.00009))
+        let k: CGFloat = 70, c: CGFloat = 7
+        let d = CGFloat(min(dt, 0.05))
+        hairVelocity += (k * (target - hairAngle) - c * hairVelocity) * d
+        hairAngle += hairVelocity * d
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        h.setAffineTransform(CGAffineTransform(rotationAngle: hairAngle))
+        CATransaction.commit()
+    }
+
+    /// 動きが終わったら、髪を戻す（いまの角度から、バネで 0 へ）。
+    func settleHair() {
+        guard let h = layers["!後髪"] else { return }
+        let from = hairAngle
+        hairAngle = 0; hairVelocity = 0
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        h.setAffineTransform(.identity)
+        CATransaction.commit()
+        let a = CASpringAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = from; a.toValue = 0; a.damping = 5; a.stiffness = 60; a.mass = 1
+        a.duration = a.settlingDuration
+        h.add(a, forKey: "hairSettle")
     }
 
     // 視線: 黒目を、白目の中で、ほんの少し動かす。ときどき、はっきり横へ見て、戻る。
@@ -324,6 +443,16 @@ final class CharacterView: NSView {
         CATransaction.commit()
     }
 
+    private static func armPose(for e: Emotion) -> ArmPose? {
+        switch e {
+        case .happy: return .fists          // ぐっ
+        case .surprised: return .palms      // わっ
+        case .shy: return .fists            // 胸の前でもじもじ
+        case .troubled: return .palms       // あわあわ
+        case .worried, .neutral: return nil
+        }
+    }
+
     private static func gesture(for e: Emotion) -> Gesture? {
         switch e {
         case .happy, .surprised: return .hop
@@ -360,7 +489,7 @@ final class CharacterView: NSView {
             if segments.isEmpty { stopSpeech() } else { set(mouth: nil) }
             return
         }
-        if shownEmotion != cur.emotion { shownEmotion = cur.emotion; set(emotion: cur.emotion); if let g = Self.gesture(for: cur.emotion) { perform(g) } }   // その文の声が鳴り始めるときに、表情を替える
+        if shownEmotion != cur.emotion { shownEmotion = cur.emotion; set(emotion: cur.emotion); if let g = Self.gesture(for: cur.emotion) { perform(g); hairSwing(0.03) }; if let p = Self.armPose(for: cur.emotion) { armGesture(p, hold: 1.0) } }   // その文の声が鳴り始めるときに、表情を替える
         let t = (now - cur.start).seconds - lipSyncDelay
         let shape = LipSync.shape(at: t, moras: cur.moras)
         set(mouth: shape == .closed ? nil : shape)
