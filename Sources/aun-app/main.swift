@@ -58,6 +58,8 @@ if let screen = NSScreen.main {
 window.orderFrontRegardless()
 view.startIdle()
 
+let bubble = MainActor.assumeIsolated { BubbleController() }
+
 if args.contains("--demo") {
     let tts = VoicevoxClient()
     let player = AudioPlayer()
@@ -73,12 +75,14 @@ if args.contains("--demo") {
     Task {
         guard await tts.isUp() else { print("TTS サーバーが起動していません（scripts/tts_server.sh）"); exit(1) }
         for (emotion, text) in lines {
+            await MainActor.run { bubble.begin() }
             await MainActor.run { view.set(emotion: emotion) }
             guard let r = try? await tts.synthesize(text, style: emotion.voiceStyle) else { continue }
             print("[\(emotion.rawValue)] \(text)")
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 let start = player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { _ in cont.resume() })
                 DispatchQueue.main.async { view.queueSpeech(start: start, moras: r.moras, emotion: emotion) }
+                DispatchQueue.main.async { bubble.add(text, after: max(0, (start - ContinuousClock.now).seconds), near: window) }
             }
             try? await Task.sleep(for: .milliseconds(700))
         }
@@ -95,14 +99,18 @@ if !args.contains("--demo") {
     let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", useAizuchi: !args.contains("--no-aizuchi"))
     engine.onState = { st in ui {
         view.setListening(st == .listening)
-        if st == .idle { view.set(emotion: .neutral) }
+        if st == .responding { bubble.begin() }
+        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4) }
     } }
     engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
     engine.onEmotion = { e in print("  （表情: \(e.rawValue)）") }
-    engine.onSpeech = { start, moras, e in ui { view.queueSpeech(start: start, moras: moras, emotion: e) } }
+    engine.onSpeech = { start, moras, e, text in ui {
+        view.queueSpeech(start: start, moras: moras, emotion: e)
+        bubble.add(text, after: max(0, (start - ContinuousClock.now).seconds), near: window)   // 声が鳴り始めるときに、その文を足す
+    } }
     engine.onAssistantText = { text, interrupted in print("WhiteCUL: \(text.isEmpty ? "（応答なし）" : text)\(interrupted ? " …（割り込み）" : "")") }
     engine.onTiming = { print("  ⏱ \($0)") }
-    engine.onInterrupt = { ui { view.stopSpeech() } }
+    engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
     Task {
         print("準備中…（音声認識モデル、LLM、相槌）")

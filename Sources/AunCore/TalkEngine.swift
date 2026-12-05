@@ -11,7 +11,7 @@ public final class TalkEngine: @unchecked Sendable {
     public var onUserText: (@Sendable (String) -> Void)?
     public var onEmotion: (@Sendable (Emotion) -> Void)?
     /// チャンクの音が出始める予定の時刻とモーラ（口パク用）。
-    public var onSpeech: (@Sendable (ContinuousClock.Instant, [SynthesizedSpeech.Mora], Emotion) -> Void)?
+    public var onSpeech: (@Sendable (ContinuousClock.Instant, [SynthesizedSpeech.Mora], Emotion, String) -> Void)?
     public var onAssistantText: (@Sendable (String, _ interrupted: Bool) -> Void)?
     public var onTiming: (@Sendable (String) -> Void)?
     public var onInterrupt: (@Sendable () -> Void)?
@@ -162,7 +162,7 @@ public final class TalkEngine: @unchecked Sendable {
                 })
                 self.timer.mark("play_start")
                 if emotion != lastEmotion { lastEmotion = emotion; self.onEmotion?(emotion) }
-                self.onSpeech?(start, r.moras, emotion)
+                self.onSpeech?(start, r.moras, emotion, chunk)
             }
             producer.cancel()
             if Task.isCancelled { return }
