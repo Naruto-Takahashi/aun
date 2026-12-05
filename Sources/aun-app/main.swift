@@ -73,7 +73,7 @@ if args.contains("--demo") {
     Task {
         guard await tts.isUp() else { print("TTS サーバーが起動していません（scripts/tts_server.sh）"); exit(1) }
         for (emotion, text) in lines {
-            view.set(emotion: emotion)
+            await MainActor.run { view.set(emotion: emotion) }
             guard let r = try? await tts.synthesize(text, style: emotion.voiceStyle) else { continue }
             print("[\(emotion.rawValue)] \(text)")
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -82,15 +82,17 @@ if args.contains("--demo") {
             }
             try? await Task.sleep(for: .milliseconds(700))
         }
-        view.set(emotion: .neutral)
+        await MainActor.run { view.set(emotion: .neutral) }
         try? await Task.sleep(for: .seconds(1))
         exit(0)
     }
 }
+/// 画面の操作は main アクターで行う（エンジンの通知は、どのスレッドからも来る）。
+@Sendable func ui(_ f: @escaping @MainActor @Sendable () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { f() } } }
+
 if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
     let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", useAizuchi: !args.contains("--no-aizuchi"))
-    func ui(_ f: @escaping @Sendable () -> Void) { DispatchQueue.main.async(execute: f) }
     engine.onState = { st in ui {
         view.setListening(st == .listening)
         if st == .idle { view.set(emotion: .neutral) }
