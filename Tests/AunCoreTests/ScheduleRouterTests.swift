@@ -112,4 +112,46 @@ private let now = at(6, 10)   // 2026-12-06 10:00
         let other = await r.answer(to: "こんにちは", source: Fake(authorized: true), now: now, calendar: tokyo)
         #expect(other == nil)
     }
+
+    // 2026-12-06 は日曜日
+    private func m(_ t: String) -> ScheduleRouter.Query? { ScheduleRouter.match(t, now: now, calendar: tokyo) }
+    private func day(_ d: Int, month: Int = 12, year: Int = 2026) -> Date { tokyo.date(from: DateComponents(year: year, month: month, day: d))! }
+
+    @Test func matchesDatesWeekdaysAndWeeks() {
+        #expect(m("12月16日の予定を教えて") == .date(day(16)))
+        #expect(m("十二月十六日の予定は？") == .date(day(16)))
+        #expect(m("16日の予定を教えて") == .date(day(16)))
+        #expect(m("3日の予定") == .date(day(3, month: 1, year: 2027)))      // 今月はもう過ぎているので、来月
+        #expect(m("1月5日の予定") == .date(day(5, month: 1, year: 2027)))   // だいぶ前なら、来年のこと
+        #expect(m("12月1日の予定は？") == .date(day(1)))                     // 直近の過去は、今年
+        #expect(m("火曜日の予定は？") == .date(day(8)))
+        #expect(m("金曜の予定") == .date(day(11)))
+        #expect(m("来週火曜の予定を教えて") == .date(day(8)))
+        #expect(m("来週の金曜日の予定は？") == .date(day(11)))
+        #expect(m("次の火曜日の予定は？") == .date(day(8)))   // 「次」より曜日を優先する
+        #expect(m("明後日の予定は？") == .date(day(8)))
+        #expect(m("昨日の予定は何だった？") == .date(day(5)))
+        #expect(m("今週の予定を教えて") == .week(from: day(6), to: day(7)))
+        #expect(m("来週の予定を教えて") == .week(from: day(7), to: day(14)))
+    }
+
+    @Test func unsupportedPeriodsAreNotLeftToTheLLM() {
+        #expect(m("来月の予定を教えて") == .unsupported)
+        #expect(m("再来週の予定は？") == .unsupported)
+        #expect(m("2月30日の予定は？") == .unsupported)
+        #expect(m("来週の天気は？") == nil)
+        #expect(m("12月16日に歯医者の予定を入れて") == nil)
+    }
+
+    @Test func speaksDatesWeeksAndUnsupported() {
+        let events = [ev("ゼミ", at(16, 15), at(16, 16))]
+        let s = ScheduleRouter.speak(.date(day(16)), events: events, now: now, calendar: tokyo)
+        #expect(s == "[通常]12月16日の予定は、1件です。15時から、ゼミ。")
+        #expect(ScheduleRouter.speak(.date(day(17)), events: events, now: now, calendar: tokyo) == "[通常]12月17日は、予定が入っていません。")
+        #expect(ScheduleRouter.speak(.date(day(8)), events: [], now: now, calendar: tokyo) == "[通常]明後日は、予定が入っていません。")
+        let wk = [ev("ゼミ", at(8, 15), at(8, 16)), ev("研修", at(10, 0), at(11, 0), allDay: true)]
+        let w = ScheduleRouter.speak(.week(from: day(7), to: day(14)), events: wk, now: now, calendar: tokyo)
+        #expect(w == "[通常]来週の予定は、2件です。明後日の15時から、ゼミ。12月10日、終日、研修。")
+        #expect(ScheduleRouter.speak(.unsupported, events: [], now: now, calendar: tokyo).contains("まだ確認できません"))
+    }
 }
