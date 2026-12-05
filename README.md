@@ -34,6 +34,10 @@
 - 音声: VOICEVOX の WhiteCUL（[VOICEVOX 利用規約](https://voicevox.hiroshiba.jp/term/)と WhiteCUL の利用規約に従う）。
 - クレジット: `ZAN-SHIN:WhiteCUL` / `VOICEVOX:WhiteCUL`（[ZAN-SHIN 二次創作ガイドライン](https://zan-shin.net/guideline/)第 6 条）。
 
+### 音声の利用条件
+
+VOICEVOX 同梱の利用規約（`TERMS.txt`）では、WhiteCUL の音声は「`VOICEVOX:WhiteCUL` とクレジットを記載すれば、商用・非商用で利用可能」とされている。個別の規約ページ（whitecul.com/guideline）は、2026-12-05 時点で内容が失われている（案内用のデモ表示になっている）ため、VOICEVOX の規約を根拠にしている。VOICEVOX 本体の[利用規約](https://voicevox.hiroshiba.jp/term/)にも従う。
+
 ## ライセンス
 
 コードは [MIT License](LICENSE)。キャラ素材・音声は、それぞれの配布元の規約に従う。
