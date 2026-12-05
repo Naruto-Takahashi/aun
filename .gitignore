@@ -4,6 +4,7 @@ models/
 
 # SwiftPM / Xcode
 .build/
+.build-test/
 .swiftpm/
 build/
 *.xcodeproj/
