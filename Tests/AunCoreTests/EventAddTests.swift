@@ -347,3 +347,20 @@ private final class Clock: @unchecked Sendable { var t = now }
         #expect(AddTrigger.shouldTry("明日の二十 2時に動作テスト"))
     }
 }
+
+@Suite struct AizuchiTests {
+    @Test func pickByContent() {
+        #expect(AizuchiPicker.pick("今日は本当に疲れた") == .init(phrase: "うん、", emotion: .worried))
+        #expect(AizuchiPicker.pick("試験に受かったよ") == .init(phrase: "うん、", emotion: .happy))
+        #expect(AizuchiPicker.pick("明日の予定を教えて") == .init(phrase: "はい、", emotion: .neutral))
+        #expect(AizuchiPicker.pick("どうして空は青いの") == .init(phrase: "えっと、", emotion: .neutral))
+        #expect(AizuchiPicker.pick("今日は暑いね") == .init(phrase: "うん、", emotion: .neutral))
+        #expect(AizuchiPicker.pick("おはよう") == nil)
+        #expect(AizuchiPicker.pick("") == nil)
+    }
+    @Test func personaMentionsAizuchi() {
+        let p = Persona.systemPrompt(aizuchi: .init(phrase: "うん、", emotion: .worried))
+        #expect(p.contains("相槌を繰り返さず") && p.contains("心配の声色"))
+        #expect(!Persona.systemPrompt().contains("相槌を繰り返さず"))
+    }
+}
