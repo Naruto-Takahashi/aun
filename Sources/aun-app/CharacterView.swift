@@ -177,15 +177,82 @@ final class CharacterView: NSView {
     // MARK: 待機の動き（まばたき・呼吸）
 
     func startIdle() {
-        // 呼吸: 足元を支点に、縦にわずかに伸びて縮む（体が膨らむ感じ）。周期 3.8 秒。レイヤーアニメーションなので、CPU をほとんど使わない
-        let a = CABasicAnimation(keyPath: "transform")
-        a.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        a.toValue = pose3D(ty: -1, sx: 0.996, sy: 1.007)
-        a.duration = 3.8; a.autoreverses = true; a.repeatCount = .infinity
-        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        breath.add(a, forKey: "breath")
+        breathStep()
+        swayArms()
         scheduleBlink()
         scheduleIdleGesture()
+        scheduleGaze()
+    }
+
+    // 呼吸: 足元を支点に、縦にわずかに伸びて縮む（体が膨らむ感じ）。吸う・吐くの長さと、膨らみの大きさを、毎回少し変える
+    // （周期が一定だと、機械的に見えるため）。レイヤーアニメーションなので、CPU をほとんど使わない。
+    private var breathIn = true
+    private func breathStep() {
+        let d = Double.random(in: 1.6...2.4)                   // 半周期（往復で 3.2〜4.8 秒）
+        let amp = CGFloat.random(in: 0.8...1.25)
+        let target = breathIn ? pose3D(ty: -1 * amp, sx: 1 - 0.004 * amp, sy: 1 + 0.007 * amp) : pose3D()
+        let from = breath.presentation()?.transform ?? breath.transform
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self else { return }
+            self.breathIn.toggle(); self.breathStep()
+        }
+        breath.transform = target.caTransform3DValue
+        let a = CABasicAnimation(keyPath: "transform")
+        a.fromValue = NSValue(caTransform3D: from); a.toValue = target; a.duration = d
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        breath.add(a, forKey: "breath")
+        CATransaction.commit()
+    }
+
+    // 腕: 肩を支点に、体とは別の周期（5.3 秒）で、ごくわずかに振れる。体より遅れて動く「余韻」になる。
+    private func swayArms() {
+        for (key, sign) in [("!左腕/", 1.0), ("!右腕/", -1.0)] {
+            for (name, l) in layers where name.hasPrefix(key) {
+                let f = l.frame
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                l.anchorPoint = CGPoint(x: 0.5, y: 0.93)                        // 肩のあたり
+                l.position = CGPoint(x: f.midX, y: f.minY + f.height * 0.93)
+                CATransaction.commit()
+                let a = CABasicAnimation(keyPath: "transform.rotation.z")
+                a.fromValue = -sign * 0.006; a.toValue = sign * 0.010           // 約 -0.3° 〜 +0.6°
+                a.duration = 5.3; a.autoreverses = true; a.repeatCount = .infinity
+                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                a.beginTime = CACurrentMediaTime() + 0.4
+                a.fillMode = .backwards
+                l.add(a, forKey: "armSway")
+            }
+        }
+    }
+
+    // 視線: 黒目を、白目の中で、ほんの少し動かす。ときどき、はっきり横へ見て、戻る。
+    private var gazeTimer: Timer?
+    private func scheduleGaze() {
+        gazeTimer?.invalidate()
+        gazeTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 1.8...5.5), repeats: false) { [weak self] _ in
+            guard let self else { return }
+            let glance = Double.random(in: 0...1) < 0.25 && self.segments.isEmpty
+            if glance {
+                let dx = CGFloat.random(in: 7...10) * (Bool.random() ? 1 : -1)
+                self.moveGaze(dx: dx, dy: CGFloat.random(in: -2...1))
+                Timer.scheduledTimer(withTimeInterval: .random(in: 0.7...1.4), repeats: false) { [weak self] _ in self?.moveGaze(dx: 0, dy: 0) }
+            } else {
+                self.moveGaze(dx: .random(in: -4...4), dy: .random(in: -1.5...1.5))
+            }
+            self.scheduleGaze()
+        }
+    }
+
+    /// 黒目をずらす（キャンバス上の点数）。素早く（約 0.09 秒）動かす。
+    private func moveGaze(dx: CGFloat, dy: CGFloat) {
+        guard case .open = look.eyes else { return }
+        CATransaction.begin(); CATransaction.setAnimationDuration(0.09)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        for (name, l) in layers where name.contains("!黒目") {
+            l.transform = CATransform3DMakeTranslation(dx * scale, -dy * scale, 0)
+        }
+        CATransaction.commit()
     }
 
     /// まばたき: 3〜6 秒おき。ときどき（15%）、続けて 2 回。
