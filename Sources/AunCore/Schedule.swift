@@ -58,6 +58,12 @@ public final class EventKitSchedule: ScheduleSource, EventSink, @unchecked Senda
 
     public func writableCalendarName() -> String? { writeCalendar()?.title }
 
+    /// 書き込めるカレンダーの名前（設定の選択肢）。
+    public func writableCalendarTitles() -> [String] {
+        guard isAuthorized else { return [] }
+        return store.calendars(for: .event).filter(\.allowsContentModifications).map(\.title)
+    }
+
     public func exists(title: String, start: Date) async -> Bool {
         guard isAuthorized else { return false }
         let pred = store.predicateForEvents(withStart: start.addingTimeInterval(-60), end: start.addingTimeInterval(60), calendars: nil)

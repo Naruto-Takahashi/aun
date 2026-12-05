@@ -1,0 +1,107 @@
+import AppKit
+import AunCore
+
+/// 設定（UserDefaults に保存する。コマンドラインの指定は、保存された値より優先しない: 起動時の初期値として使う）。
+enum Prefs {
+    private static let d = UserDefaults.standard
+    static var height: Double? { get { d.object(forKey: "height") as? Double } set { d.set(newValue, forKey: "height") } }
+    static var bubbleFont: Double { get { d.object(forKey: "bubbleFont") as? Double ?? 15 } set { d.set(newValue, forKey: "bubbleFont") } }
+    static var bubbleOn: Bool { get { d.object(forKey: "bubbleOn") as? Bool ?? true } set { d.set(newValue, forKey: "bubbleOn") } }
+    static var remind: Int? { get { d.object(forKey: "remind") as? Int } set { d.set(newValue, forKey: "remind") } }
+    static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
+}
+
+/// キャラを右クリックしたときのメニュー。変えるとすぐ反映して、保存する。
+@MainActor
+final class SettingsMenu: NSObject {
+    let view: CharacterView
+    let bubble: BubbleController
+    let engine: TalkEngine
+    let reminders: ReminderService
+    let heightRange: ClosedRange<Double> = 300...900
+    private var sliderLabels: [NSSlider: (NSTextField, (Double) -> String)] = [:]
+
+    init(view: CharacterView, bubble: BubbleController, engine: TalkEngine, reminders: ReminderService) {
+        self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
+    }
+
+    func show(with event: NSEvent, in nsview: NSView) { NSMenu.popUpContextMenu(build(), with: event, for: nsview) }
+
+    private func build() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        menu.addItem(sliderItem("キャラの大きさ", value: Double(view.frame.height), range: heightRange, format: { "\(Int($0 / 7.2))%" }) { [self] v in
+            view.resize(toHeight: CGFloat(v)); bubble.follow(characterHeight: CGFloat(v)); Prefs.height = v
+        })
+        menu.addItem(.separator())
+
+        let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
+        bubbleOn.target = self; bubbleOn.state = bubble.enabled ? .on : .off
+        menu.addItem(bubbleOn)
+        menu.addItem(sliderItem("吹き出しの文字", value: Double(bubble.fontSize), range: 12...26, format: { "\(Int($0))pt" }) { [self] v in
+            bubble.fontSize = CGFloat(v); Prefs.bubbleFont = v
+        })
+        menu.addItem(.separator())
+
+        let remind = NSMenuItem(title: "予定の前に声をかける", action: nil, keyEquivalent: "")
+        let rsub = NSMenu()
+        for m in [0, 5, 10, 15, 30] {
+            let it = NSMenuItem(title: m == 0 ? "しない" : "\(m) 分前", action: #selector(pickRemind(_:)), keyEquivalent: "")
+            it.target = self; it.tag = m; it.state = reminders.leadMinutes == m ? .on : .off
+            rsub.addItem(it)
+        }
+        remind.submenu = rsub; menu.addItem(remind)
+
+        let cal = NSMenuItem(title: "予定の書き込み先", action: nil, keyEquivalent: "")
+        let csub = NSMenu()
+        let auto = NSMenuItem(title: "おまかせ（Google を優先）", action: #selector(pickCalendar(_:)), keyEquivalent: "")
+        auto.target = self; auto.representedObject = ""; auto.state = engine.schedule.preferredCalendar == nil ? .on : .off
+        csub.addItem(auto)
+        for t in engine.schedule.writableCalendarTitles() {
+            let it = NSMenuItem(title: t.trimmingCharacters(in: .whitespaces), action: #selector(pickCalendar(_:)), keyEquivalent: "")
+            it.target = self; it.representedObject = t; it.state = engine.schedule.preferredCalendar == t ? .on : .off
+            csub.addItem(it)
+        }
+        cal.submenu = csub; menu.addItem(cal)
+        menu.addItem(.separator())
+
+        let quit = NSMenuItem(title: "aun を終了", action: #selector(quit), keyEquivalent: "")
+        quit.target = self
+        menu.addItem(quit)
+        return menu
+    }
+
+    /// 「名前  値」の 1 行と、その下のスライダー。スライダーを動かしている間も、メニューは開いたまま、すぐ反映される。
+    private func sliderItem(_ title: String, value: Double, range: ClosedRange<Double>, format: @escaping (Double) -> String, apply: @escaping (Double) -> Void) -> NSMenuItem {
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 50))
+        let name = NSTextField(labelWithString: title); name.font = .menuFont(ofSize: 13); name.frame = NSRect(x: 14, y: 28, width: 150, height: 16)
+        let val = NSTextField(labelWithString: format(value)); val.font = .menuFont(ofSize: 12); val.textColor = .secondaryLabelColor
+        val.alignment = .right; val.frame = NSRect(x: 150, y: 28, width: 76, height: 16)
+        let s = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
+        s.frame = NSRect(x: 14, y: 6, width: 212, height: 20)
+        s.isContinuous = true
+        let h = SliderHandler(label: val, format: format, apply: apply)
+        s.target = h; s.action = #selector(SliderHandler.changed(_:))
+        objc_setAssociatedObject(s, "h", h, .OBJC_ASSOCIATION_RETAIN)
+        box.addSubview(name); box.addSubview(val); box.addSubview(s)
+        let item = NSMenuItem(); item.view = box
+        return item
+    }
+
+    @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
+    @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
+    @objc private func pickCalendar(_ s: NSMenuItem) {
+        let name = (s.representedObject as? String) ?? ""
+        engine.schedule.preferredCalendar = name.isEmpty ? nil : name
+        Prefs.calendar = name
+    }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// スライダー 1 本ぶんの、値の表示と反映。
+final class SliderHandler: NSObject {
+    let label: NSTextField, format: (Double) -> String, apply: (Double) -> Void
+    init(label: NSTextField, format: @escaping (Double) -> String, apply: @escaping (Double) -> Void) { self.label = label; self.format = format; self.apply = apply }
+    @MainActor @objc func changed(_ s: NSSlider) { label.stringValue = format(s.doubleValue); apply(s.doubleValue) }
+}

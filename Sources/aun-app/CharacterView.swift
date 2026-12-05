@@ -44,6 +44,24 @@ final class CharacterView: NSView {
     /// 音声の出力遅延ぶん、口を遅らせる（秒）。
     var lipSyncDelay = 0.04
     var onClick: (() -> Void)?
+    var onContextMenu: ((NSEvent) -> Void)?
+    private let baseHeight: CGFloat
+
+    /// 大きさを変える（ウィンドウの右下の角は動かさない）。レイヤーは、作ったときの大きさのまま、拡大・縮小で合わせる。
+    func resize(toHeight h: CGFloat) {
+        let k = h / baseHeight
+        guard let w = window else { return }
+        let newSize = NSSize(width: canvas.width * (baseHeight / canvas.height) * k, height: h)
+        var f = w.frame
+        f.origin.x += f.width - newSize.width; f.size = newSize
+        w.setFrame(f, display: true)
+        setFrameSize(newSize)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        root.anchorPoint = .zero; root.position = .zero
+        root.bounds = CGRect(x: 0, y: 0, width: canvas.width * (baseHeight / canvas.height), height: baseHeight)
+        root.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
+        CATransaction.commit()
+    }
 
     init(assetsDir: URL, height: CGFloat) throws {
         let data = try Data(contentsOf: assetsDir.appendingPathComponent("manifest.json"))
@@ -53,6 +71,7 @@ final class CharacterView: NSView {
         }
         canvas = CGSize(width: size[0], height: size[1])
         scale = height / canvas.height
+        baseHeight = height
         super.init(frame: NSRect(x: 0, y: 0, width: canvas.width * scale, height: height))
         wantsLayer = true
         layer?.backgroundColor = .clear
@@ -197,6 +216,7 @@ final class CharacterView: NSView {
         if moved { w.setFrameOrigin(NSPoint(x: p.x - o.x, y: p.y - o.y)) }
     }
     override func mouseUp(with event: NSEvent) { if !moved { onClick?() } }
+    override func rightMouseDown(with event: NSEvent) { onContextMenu?(event) }
 
     // MARK: 検証用
 

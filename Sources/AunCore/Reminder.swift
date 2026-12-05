@@ -24,16 +24,19 @@ public enum Reminder {
 public final class ReminderService: @unchecked Sendable {
     private let engine: TalkEngine
     private let source: ScheduleSource
-    private let leadMinutes: Int
+    private let lock = NSLock()
+    private var _lead: Int
+    /// 何分前に声をかけるか（0 でオフ）。動いている間も変えられる。
+    public var leadMinutes: Int { get { lock.withLock { _lead } } set { lock.withLock { _lead = newValue } } }
     private var notified = Set<String>()
     private var task: Task<Void, Never>?
 
     public init(engine: TalkEngine, source: ScheduleSource, leadMinutes: Int = 10) {
-        self.engine = engine; self.source = source; self.leadMinutes = leadMinutes
+        self.engine = engine; self.source = source; self._lead = leadMinutes
     }
 
     public func start(interval: Duration = .seconds(30)) {
-        guard leadMinutes > 0, task == nil else { return }
+        guard task == nil else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.tick()
@@ -45,7 +48,8 @@ public final class ReminderService: @unchecked Sendable {
     public func stop() { task?.cancel(); task = nil }
 
     func tick(now: Date = Date()) async {
-        guard source.isAuthorized else { return }
+        let leadMinutes = self.leadMinutes
+        guard leadMinutes > 0, source.isAuthorized else { return }
         let events = await source.events(from: now, to: now.addingTimeInterval(Double(leadMinutes + 1) * 60))
         let due = Reminder.due(events: events, now: now, leadMinutes: leadMinutes, notified: notified)
         guard let text = Reminder.phrase(due, now: now) else { return }
