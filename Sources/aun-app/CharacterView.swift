@@ -34,6 +34,10 @@ final class CharacterView: NSView {
     private let canvas: CGSize
     private let scale: CGFloat
     private let root = CALayer()
+    /// 動きを重ねるための入れ物。body: 表情や状態に合わせた身振り / breath: 呼吸。どちらも足元（下の真ん中）を支点にする。
+    private let body = CALayer(), breath = CALayer()
+    private var idleTimer: Timer?
+    private var thinking = false
     private var layers: [String: CALayer] = [:]     // "!口/*ほほえみ" のようなパスで引く
     private(set) var look = Look()
     private var mouthOverride: MouthShape?
@@ -61,8 +65,21 @@ final class CharacterView: NSView {
         root.anchorPoint = .zero; root.position = .zero
         root.bounds = CGRect(x: 0, y: 0, width: baseWidth, height: baseHeight)
         CATransaction.commit()
+        layoutBody()
         pet?.relayout(keepingRight: right)
         applyPose()
+    }
+
+    private func layoutBody() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for l in [body, breath] {
+            l.bounds = CGRect(origin: .zero, size: frame.size)
+            l.anchorPoint = CGPoint(x: 0.5, y: 0)
+            l.position = CGPoint(x: 0, y: 0)
+        }
+        body.position = CGPoint(x: frame.width / 2, y: 0)
+        breath.position = CGPoint(x: frame.width / 2, y: 0)
+        CATransaction.commit()
     }
 
     /// 足元を支点にした、傾き（rad、反時計回りが正）と、縦横の伸び縮み。登場・退場の動きに使う。
@@ -94,7 +111,8 @@ final class CharacterView: NSView {
         wantsLayer = true
         layer?.backgroundColor = .clear
         root.frame = bounds
-        layer?.addSublayer(root)
+        layer?.addSublayer(body); body.addSublayer(breath); breath.addSublayer(root)
+        layoutBody()
         build(tree, dir: assetsDir, path: "")
         apply()
     }
@@ -159,23 +177,92 @@ final class CharacterView: NSView {
     // MARK: 待機の動き（まばたき・呼吸）
 
     func startIdle() {
-        // 呼吸: レイヤーアニメーションなので、描画サーバー側で動き、CPU をほとんど使わない
-        let a = CABasicAnimation(keyPath: "transform.translation.y")
-        a.fromValue = 0; a.toValue = 3 * scale * 2
-        a.duration = 2.4; a.autoreverses = true; a.repeatCount = .infinity
+        // 呼吸: 足元を支点に、縦にわずかに伸びて縮む（体が膨らむ感じ）。周期 3.8 秒。レイヤーアニメーションなので、CPU をほとんど使わない
+        let a = CABasicAnimation(keyPath: "transform")
+        a.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+        a.toValue = pose3D(ty: -1, sx: 0.996, sy: 1.007)
+        a.duration = 3.8; a.autoreverses = true; a.repeatCount = .infinity
         a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        root.add(a, forKey: "breath")
+        breath.add(a, forKey: "breath")
         scheduleBlink()
+        scheduleIdleGesture()
     }
 
+    /// まばたき: 3〜6 秒おき。ときどき（15%）、続けて 2 回。
     private func scheduleBlink() {
         blinkTimer?.invalidate()
-        blinkTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 2.5...5.5), repeats: false) { [weak self] _ in
+        blinkTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 3.0...6.2), repeats: false) { [weak self] _ in
             guard let self else { return }
-            if case .open = self.look.eyes { self.apply(blinking: true)
-                Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in self?.apply() }
-            }
+            self.blinkOnce(double: Double.random(in: 0...1) < 0.15)
             self.scheduleBlink()
+        }
+    }
+
+    private func blinkOnce(double: Bool) {
+        guard case .open = look.eyes else { return }
+        apply(blinking: true)
+        Timer.scheduledTimer(withTimeInterval: 0.10, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.apply()
+            if double { Timer.scheduledTimer(withTimeInterval: 0.13, repeats: false) { [weak self] _ in self?.blinkOnce(double: false) } }
+        }
+    }
+
+    /// 待機のしぐさ: 20〜36 秒おきに、うなずくか、首をかしげる（話していないとき）。
+    private func scheduleIdleGesture() {
+        idleTimer?.invalidate()
+        idleTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 20...36), repeats: false) { [weak self] _ in
+            guard let self else { return }
+            if self.segments.isEmpty && !self.thinking { self.perform(Double.random(in: 0...1) < 0.55 ? .nod : .playful) }
+            self.scheduleIdleGesture()
+        }
+    }
+
+    // MARK: 身振り（表情や状態に合わせた、小さな動き）
+
+    enum Gesture { case hop, nod, playful, shy, droop }
+
+    /// 値は、立ち絵の高さ 720 のときの点数。傾き(度)は、時計回りが正。下向きの移動が正。
+    private func pose3D(ty: CGFloat = 0, rot: CGFloat = 0, sx: CGFloat = 1, sy: CGFloat = 1) -> NSValue {
+        let k = frame.height / 720
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, 0, -ty * k, 0)
+        t = CATransform3DRotate(t, -rot * .pi / 180, 0, 0, 1)
+        t = CATransform3DScale(t, sx, sy, 1)
+        return NSValue(caTransform3D: t)
+    }
+
+    func perform(_ g: Gesture) {
+        let id = pose3D()
+        let (dur, times, values): (Double, [NSNumber], [NSValue])
+        switch g {
+        case .hop:      (dur, times, values) = (0.56, [0, 0.18, 0.5, 0.78, 1], [id, pose3D(ty: 2, sx: 1.012, sy: 0.988), pose3D(ty: -5, sx: 0.992, sy: 1.014), pose3D(ty: 1.5, sx: 1.008, sy: 0.993), id])
+        case .nod:      (dur, times, values) = (0.36, [0, 0.45, 1], [id, pose3D(ty: 3, sx: 1.006, sy: 0.994), id])
+        case .playful:  (dur, times, values) = (0.54, [0, 0.35, 0.72, 1], [id, pose3D(ty: -4, rot: 1.6), pose3D(ty: 1, rot: -0.8), id])
+        case .shy:      (dur, times, values) = (0.72, [0, 0.3, 0.7, 1], [id, pose3D(ty: 1, rot: -1.3), pose3D(ty: 0.5, rot: 1.1), id])
+        case .droop:    (dur, times, values) = (0.78, [0, 0.45, 1], [id, pose3D(ty: 4, sx: 1.006, sy: 0.992), id])
+        }
+        let a = CAKeyframeAnimation(keyPath: "transform")
+        a.values = values; a.keyTimes = times; a.duration = dur
+        a.timingFunctions = (1..<values.count).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
+        body.add(a, forKey: "gesture")
+    }
+
+    /// 返事を考えている間は、ほんの少し首をかしげる。
+    func setThinking(_ on: Bool) {
+        guard on != thinking else { return }
+        thinking = on
+        CATransaction.begin(); CATransaction.setAnimationDuration(0.3)
+        body.transform = on ? CATransform3DRotate(CATransform3DIdentity, 1.5 * .pi / 180, 0, 0, 1) : CATransform3DIdentity
+        CATransaction.commit()
+    }
+
+    private static func gesture(for e: Emotion) -> Gesture? {
+        switch e {
+        case .happy, .surprised: return .hop
+        case .shy: return .shy
+        case .troubled, .worried: return .droop
+        case .neutral: return nil
         }
     }
 
@@ -184,6 +271,7 @@ final class CharacterView: NSView {
     /// チャンクの再生開始の予定時刻とモーラを渡す。積まれた順に、終わるまで口を動かす。
     func queueSpeech(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora], emotion: Emotion) {
         segments.append((start, moras, emotion))
+        setThinking(false)
         if link == nil {
             let l = displayLink(target: self, selector: #selector(tick(_:)))
             l.add(to: .main, forMode: .common)
@@ -205,7 +293,7 @@ final class CharacterView: NSView {
             if segments.isEmpty { stopSpeech() } else { set(mouth: nil) }
             return
         }
-        if shownEmotion != cur.emotion { shownEmotion = cur.emotion; set(emotion: cur.emotion) }   // その文の声が鳴り始めるときに、表情を替える
+        if shownEmotion != cur.emotion { shownEmotion = cur.emotion; set(emotion: cur.emotion); if let g = Self.gesture(for: cur.emotion) { perform(g) } }   // その文の声が鳴り始めるときに、表情を替える
         let t = (now - cur.start).seconds - lipSyncDelay
         let shape = LipSync.shape(at: t, moras: cur.moras)
         set(mouth: shape == .closed ? nil : shape)
@@ -216,6 +304,7 @@ final class CharacterView: NSView {
         if on {
             var l = Look(); l.eyes = .open(white: "白目見開き", pupil: "基本"); l.brow = "上がり眉"
             look = l
+            perform(.nod)                       // 聞き始めに、小さくうなずく
         } else { look = Self.look(for: .neutral) }
         apply()
     }

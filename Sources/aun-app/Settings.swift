@@ -5,7 +5,7 @@ import AunCore
 enum Prefs {
     private static let d = UserDefaults.standard
     static var height: Double? { get { d.object(forKey: "height") as? Double } set { d.set(newValue, forKey: "height") } }
-    static var bubbleFont: Double { get { d.object(forKey: "bubbleFont") as? Double ?? 15 } set { d.set(newValue, forKey: "bubbleFont") } }
+    static var bubbleScale: Double { get { d.object(forKey: "bubbleScale") as? Double ?? 1 } set { d.set(newValue, forKey: "bubbleScale") } }
     static var bubbleOn: Bool { get { d.object(forKey: "bubbleOn") as? Bool ?? true } set { d.set(newValue, forKey: "bubbleOn") } }
     static var remind: Int? { get { d.object(forKey: "remind") as? Int } set { d.set(newValue, forKey: "remind") } }
     static var autoHide: Bool { get { d.object(forKey: "autoHide") as? Bool ?? false } set { d.set(newValue, forKey: "autoHide") } }
@@ -63,8 +63,9 @@ final class SettingsMenu: NSObject {
         let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
         bubbleOn.target = self; bubbleOn.state = bubble.enabled ? .on : .off
         menu.addItem(bubbleOn)
-        menu.addItem(sliderItem("吹き出しの文字", value: Double(bubble.fontSize), range: 12...26, format: { "\(Int($0))pt" }) { [self] v in
-            bubble.fontSize = CGFloat(v); Prefs.bubbleFont = v
+        menu.addItem(sliderItem("吹き出しの大きさ", value: Double(bubble.userScale), range: 0.6...1.8, format: { "\(Int($0 * 100))%" }) { [self] v in
+            bubble.userScale = CGFloat(v); Prefs.bubbleScale = v
+            if let w = view.window { bubble.sample(near: w) }
         })
         menu.addItem(.separator())
 

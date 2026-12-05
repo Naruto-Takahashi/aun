@@ -91,10 +91,19 @@ final class BubbleController {
     /// 吹き出しを出すか（オフなら、声だけ）。
     var enabled = true { didSet { if !enabled { window.hide() } } }
     var fontSize: CGFloat { get { window.fontSize } set { window.fontSize = newValue } }
-    /// キャラの高さ（720 で等倍）に合わせて、吹き出しも拡大・縮小する。
-    func follow(characterHeight h: CGFloat) { window.scale = h / 720 }
+    /// キャラの高さ（720 で等倍）に合わせて、吹き出しも拡大・縮小する。さらに、利用者が決めた倍率（`userScale`）を掛ける。
+    private var follow = CGFloat(1)
+    var userScale: CGFloat = 1 { didSet { window.scale = follow * userScale } }
+    func follow(characterHeight h: CGFloat) { follow = h / 720; window.scale = follow * userScale }
     private var text = ""
     private var gen = 0          // 古い予約を無効にするための世代
+
+    /// 大きさの確認用に、見本の文を出す（しばらくして消える）。
+    func sample(near anchor: NSWindow) {
+        gen += 1; text = ""
+        window.show("こんにちは。吹き出しは、こんな大きさです。", emotion: .neutral, near: anchor)
+        end(hideAfter: 2.5)
+    }
 
     /// 新しい返事が始まる。前の字幕を消す。
     func begin() { text = ""; gen += 1 }

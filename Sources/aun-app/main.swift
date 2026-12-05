@@ -87,7 +87,7 @@ view.startIdle()
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
 let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
-let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.fontSize = CGFloat(Prefs.bubbleFont); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
+let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.userScale = CGFloat(Prefs.bubbleScale); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
 
 if args.contains("--demo") {
     let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
@@ -129,7 +129,8 @@ if !args.contains("--demo") {
                             calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)
-        if st == .responding { bubble.begin() }
+        if st == .responding { bubble.begin(); view.setThinking(true) }
+        if st != .responding { view.setThinking(false) }
         if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: 6) }
         else { presence.summon() }          // 呼ばれた・話しかけた・声をかけに来た: 出てくる
     } }
