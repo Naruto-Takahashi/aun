@@ -21,8 +21,10 @@ public final class TalkEngine: @unchecked Sendable {
     public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     public let player = AudioPlayer()
     /// 予定の読み出し（EventKit）。定型の依頼は Router が LLM を通さずに答える。
-    public let schedule: ScheduleSource = EventKitSchedule()
+    public let schedule = EventKitSchedule()
     private let router = ScheduleRouter()
+    /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
+    public private(set) lazy var addFlow = EventAddFlow(extractor: OllamaEventExtractor(model: llm.model), sink: schedule)
     public let useAizuchi: Bool
     public private(set) var state = State.idle { didSet { onState?(state) } }
 
@@ -114,7 +116,7 @@ public final class TalkEngine: @unchecked Sendable {
     /// こちらから話しかける（予定の前の声かけなど）。話し中・応答中は何もせず false を返す。
     @discardableResult
     public func announce(_ text: String) -> Bool {
-        guard state == .idle else { return false }
+        guard state == .idle, !addFlow.hasPending else { return false }   // 確認待ちの間は、別の話をしない（「はい」の取り違えを防ぐ）
         respond(to: "", preset: text)
         return true
     }
@@ -127,11 +129,20 @@ public final class TalkEngine: @unchecked Sendable {
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
-            // 定型の依頼（予定の確認）は、LLM を通さずに答える
-            let routed: String? = if let preset { preset } else { await self.router.answer(to: text, source: self.schedule) }
-            let source: AsyncThrowingStream<String, Error> = routed.map { r in
-                AsyncThrowingStream { c in c.yield(r); c.finish() }
-            } ?? self.llm.stream(messages: messages, maxTokens: 220)
+            // 定型の依頼（予定の確認・追加）は、LLM を通さずに答える。そうでなければ LLM。
+            let (source, sourceCont) = AsyncThrowingStream<String, Error>.makeStream()
+            let router = Task {
+                let routed: String?
+                if let preset { routed = preset }
+                else if let added = await self.addFlow.handle(text, onWorking: { sourceCont.yield("[通常]確認しますね。") }) { routed = added }
+                else { routed = await self.router.answer(to: text, source: self.schedule) }
+                if let r = routed { sourceCont.yield(r); sourceCont.finish(); return }
+                do {
+                    for try await d in self.llm.stream(messages: messages, maxTokens: 220) { sourceCont.yield(d) }
+                    sourceCont.finish()
+                } catch { sourceCont.finish(throwing: error) }
+            }
+            sourceCont.onTermination = { _ in router.cancel() }
             let producer = Task {
                 var chunker = Chunker()
                 var cur = Emotion.neutral
@@ -198,6 +209,7 @@ public final class TalkEngine: @unchecked Sendable {
     }
 
     public func interrupt() {
+        addFlow.cancelPending()        // 復唱を最後まで聞いていないかもしれないので、確認待ちは取り消す
         respondTask?.cancel()
         let t0 = ContinuousClock.now
         player.stop()
