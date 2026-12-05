@@ -8,6 +8,10 @@ enum Prefs {
     static var bubbleFont: Double { get { d.object(forKey: "bubbleFont") as? Double ?? 15 } set { d.set(newValue, forKey: "bubbleFont") } }
     static var bubbleOn: Bool { get { d.object(forKey: "bubbleOn") as? Bool ?? true } set { d.set(newValue, forKey: "bubbleOn") } }
     static var remind: Int? { get { d.object(forKey: "remind") as? Int } set { d.set(newValue, forKey: "remind") } }
+    static var autoHide: Bool { get { d.object(forKey: "autoHide") as? Bool ?? false } set { d.set(newValue, forKey: "autoHide") } }
+    static var callHotkey: Bool { get { d.object(forKey: "callHotkey") as? Bool ?? true } set { d.set(newValue, forKey: "callHotkey") } }
+    static var callEdge: Bool { get { d.object(forKey: "callEdge") as? Bool ?? true } set { d.set(newValue, forKey: "callEdge") } }
+    static var motionSpeed: Double { get { d.object(forKey: "motionSpeed") as? Double ?? 0.6 } set { d.set(newValue, forKey: "motionSpeed") } }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 
@@ -18,11 +22,13 @@ final class SettingsMenu: NSObject {
     let bubble: BubbleController
     let engine: TalkEngine
     let reminders: ReminderService
+    let presence: PetPresence
+    let edge: EdgeSummon
     let heightRange: ClosedRange<Double> = 300...900
     private var sliderLabels: [NSSlider: (NSTextField, (Double) -> String)] = [:]
 
-    init(view: CharacterView, bubble: BubbleController, engine: TalkEngine, reminders: ReminderService) {
-        self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
+    init(view: CharacterView, bubble: BubbleController, engine: TalkEngine, reminders: ReminderService, presence: PetPresence, edge: EdgeSummon) {
+        self.edge = edge; self.presence = presence; self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
     }
 
     func show(with event: NSEvent, in nsview: NSView) { NSMenu.popUpContextMenu(build(), with: event, for: nsview) }
@@ -34,6 +40,24 @@ final class SettingsMenu: NSObject {
         menu.addItem(sliderItem("キャラの大きさ", value: Double(view.frame.height), range: heightRange, format: { "\(Int($0 / 7.2))%" }) { [self] v in
             view.resize(toHeight: CGFloat(v)); bubble.follow(characterHeight: CGFloat(v)); Prefs.height = v
         })
+        menu.addItem(.separator())
+
+        let hideItem = NSMenuItem(title: "必要なときだけ出る", action: #selector(toggleAutoHide), keyEquivalent: "")
+        hideItem.target = self; hideItem.state = presence.enabled ? .on : .off
+        menu.addItem(hideItem)
+        menu.addItem(sliderItem("動きの速さ", value: presence.speed, range: 0.3...1.5, format: { $0 < 0.5 ? "とてもゆっくり" : $0 < 0.8 ? "ゆっくり" : $0 < 1.1 ? "ふつう" : "はやい" }) { [self] v in
+            presence.speed = v; Prefs.motionSpeed = v
+        })
+        let call = NSMenuItem(title: "キャラを呼ぶ方法", action: nil, keyEquivalent: "")
+        let csub2 = NSMenu()
+        let ed = NSMenuItem(title: "画面の端にマウスを寄せる", action: #selector(toggleEdge), keyEquivalent: "")
+        ed.target = self; ed.state = edge.enabled ? .on : .off; csub2.addItem(ed)
+        let hk = NSMenuItem(title: "ホットキー（⌃⇧Space）", action: #selector(toggleHotkey), keyEquivalent: "")
+        hk.target = self; hk.state = Prefs.callHotkey ? .on : .off; csub2.addItem(hk)
+        call.submenu = csub2; menu.addItem(call)
+        let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
+        prev.target = self
+        menu.addItem(prev)
         menu.addItem(.separator())
 
         let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
@@ -89,6 +113,10 @@ final class SettingsMenu: NSObject {
         return item
     }
 
+    @objc private func toggleEdge() { edge.enabled.toggle(); Prefs.callEdge = edge.enabled }
+    @objc private func toggleHotkey() { Prefs.callHotkey.toggle() }
+    @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
+    @objc private func previewMotion() { presence.preview() }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
     @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
     @objc private func pickCalendar(_ s: NSMenuItem) {

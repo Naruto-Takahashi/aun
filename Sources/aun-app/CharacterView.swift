@@ -47,19 +47,36 @@ final class CharacterView: NSView {
     var onContextMenu: ((NSEvent) -> Void)?
     private let baseHeight: CGFloat
 
-    /// 大きさを変える（ウィンドウの右下の角は動かさない）。レイヤーは、作ったときの大きさのまま、拡大・縮小で合わせる。
+    private let baseWidth: CGFloat
+    private var zoom: CGFloat = 1
+    private var pose = (rot: CGFloat(0), sx: CGFloat(1), sy: CGFloat(1))
+
+    /// 大きさを変える（キャラの右下の角は動かさない）。レイヤーは、作ったときの大きさのまま、拡大・縮小で合わせる。
     func resize(toHeight h: CGFloat) {
-        let k = h / baseHeight
-        guard let w = window else { return }
-        let newSize = NSSize(width: canvas.width * (baseHeight / canvas.height) * k, height: h)
-        var f = w.frame
-        f.origin.x += f.width - newSize.width; f.size = newSize
-        w.setFrame(f, display: true)
-        setFrameSize(newSize)
+        zoom = h / baseHeight
+        let pet = window as? PetWindow
+        let right = pet?.charFrame.maxX
+        setFrameSize(NSSize(width: baseWidth * zoom, height: h))
         CATransaction.begin(); CATransaction.setDisableActions(true)
         root.anchorPoint = .zero; root.position = .zero
-        root.bounds = CGRect(x: 0, y: 0, width: canvas.width * (baseHeight / canvas.height), height: baseHeight)
-        root.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
+        root.bounds = CGRect(x: 0, y: 0, width: baseWidth, height: baseHeight)
+        CATransaction.commit()
+        pet?.relayout(keepingRight: right)
+        applyPose()
+    }
+
+    /// 足元を支点にした、傾き（rad、反時計回りが正）と、縦横の伸び縮み。登場・退場の動きに使う。
+    func setPose(rot: CGFloat = 0, sx: CGFloat = 1, sy: CGFloat = 1) { pose = (rot, sx, sy); applyPose() }
+
+    private func applyPose() {
+        let px = baseWidth * zoom / 2
+        var t = CGAffineTransform(scaleX: zoom, y: zoom)
+        t = t.concatenating(CGAffineTransform(translationX: -px, y: 0))
+        t = t.concatenating(CGAffineTransform(scaleX: pose.sx, y: pose.sy))
+        t = t.concatenating(CGAffineTransform(rotationAngle: pose.rot))
+        t = t.concatenating(CGAffineTransform(translationX: px, y: 0))
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        root.setAffineTransform(t)
         CATransaction.commit()
     }
 
@@ -72,6 +89,7 @@ final class CharacterView: NSView {
         canvas = CGSize(width: size[0], height: size[1])
         scale = height / canvas.height
         baseHeight = height
+        baseWidth = canvas.width * scale
         super.init(frame: NSRect(x: 0, y: 0, width: canvas.width * scale, height: height))
         wantsLayer = true
         layer?.backgroundColor = .clear

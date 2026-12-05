@@ -76,7 +76,7 @@ final class BubbleWindow: NSPanel {
         let size = label.sizeThatFits(NSSize(width: maxWidth - 2 * px, height: .greatestFiniteMagnitude))
         let w = min(maxWidth, size.width + 2 * px), h = size.height + 2 * py
         label.frame = NSRect(x: px, y: py, width: w - 2 * px, height: size.height)
-        let a = anchor.frame
+        let a = (anchor as? PetWindow)?.charFrame ?? anchor.frame      // 余白を除いた、キャラそのものの枠
         setFrame(NSRect(x: a.minX - w + 40 * scale, y: a.maxY - h - 120 * scale, width: w, height: h), display: true)
         orderFrontRegardless()
     }
