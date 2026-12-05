@@ -131,7 +131,7 @@ final class PetPresence: NSObject {
             let u = (t - Tune.landAt) / 0.45
             if u > 0 && u < 1 { let d = exp(-4 * u) * sin(2 * .pi * 1.2 * u); sy = 1 - Tune.landDepth * d; sx = 1 + Tune.landDepth * 0.5 * d }
             view.setPose(rot: CGFloat(Double(s) * lean), sx: CGFloat(sx), sy: CGFloat(sy))
-            if t > Tune.landAt && !waved { waved = true; view.armGesture(.palms, hold: 1.3, wave: true) }      // 着いたら、手を振る
+            if t > Tune.landAt && !waved { waved = true; view.armGesture(.hand, hold: 1.4) }      // 着いたら、片手を挙げる
             if t > 0.9 && !restored { restored = true; if shouldRestoreEmotion() { view.set(emotion: .neutral) } }
             if t >= 1.0 { window.setFrameOrigin(NSPoint(x: toX, y: y)); window.alphaValue = 1; view.setPose(); view.settleHair(); return false }
             return true
@@ -145,8 +145,8 @@ final class PetPresence: NSObject {
         let s = side, y = home.y, x0 = home.x
         let back = x0 - s * Tune.anticipateDist
         let end = offX(s)
-        view.set(emotion: .happy)                       // 手を振って、会釈して
-        view.armGesture(.palms, hold: 1.25, wave: true)
+        view.set(emotion: .happy)                       // 片手を挙げて、会釈して
+        view.armGesture(.hand, hold: 1.4)
         let tAnt = Tune.bow, tOut = Tune.bow + Tune.anticipate
         let total = tOut + Tune.exitTime
         var lastX = x0, lastRaw = 0.0

@@ -245,13 +245,14 @@ final class CharacterView: NSView {
     // MARK: 腕の差分（手のひら・手の甲・指さし）
 
     enum ArmPose {
-        case basic, palms, fists, point
+        case basic, palms, fists, point, hand
         var keys: (String, String) {
             switch self {
             case .basic: return ("基本", "基本")
             case .palms: return ("手のひら", "手のひら")      // 両手を上げて、開く（あいさつ・驚き）
             case .fists: return ("手の甲", "手の甲")          // 胸の前で、こぶし（がんばる・照れ）
             case .point: return ("基本", "指さし")            // 右手で指さし（ここです）
+            case .hand: return ("基本", "手のひら")            // 片手を挙げる（やあ、またね）
             }
         }
     }
