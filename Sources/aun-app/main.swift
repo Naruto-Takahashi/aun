@@ -65,7 +65,7 @@ nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないよ�
 let bubble = MainActor.assumeIsolated { BubbleController() }
 
 if args.contains("--demo") {
-    let tts = VoicevoxClient()
+    let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     let player = AudioPlayer()
     try player.start()
     let lines: [(Emotion, String)] = [
@@ -77,7 +77,7 @@ if args.contains("--demo") {
         (.troubled, "うう、困りました。どうしましょう。"),
     ]
     Task {
-        guard await tts.isUp() else { print("TTS サーバーが起動していません（scripts/tts_server.sh）"); exit(1) }
+        guard await tts.isUp() else { print("VOICEVOX Core が見つからず、TTS サーバーも起動していません（models/voicevox_core か scripts/tts_server.sh）"); exit(1) }
         for (emotion, text) in lines {
             await MainActor.run { bubble.begin() }
             await MainActor.run { view.set(emotion: emotion) }

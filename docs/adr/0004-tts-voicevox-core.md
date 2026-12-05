@@ -27,6 +27,7 @@ VOICEVOX Core を使い、声は WhiteCUL とする。1 チャンク目は 10 �
 - 組み込みの方法（C API を Swift から呼ぶか、別プロセスか）は、別途決める。
 - ストリーミング合成と、スレッド数による速さの調整は、未試験。
 - 計測は Python のバインディングで行った（[ADR-0001](0001-mac-native-swift.md) は計測も Swift とする）。Swift から C API を呼んだ場合の時間は未計測で、組み込みの前に測り直す。
+  - 追記（2026-12-06）: Swift から C API を直接呼んで測り直した。合成時間は Python 経由と同じ。結果は [docs/bench](../bench/2026-12-06-tts-native.md)。
 
 ### ライセンスの確認（[ADR-0002](0002-reuse-existing-tools.md)）
 
