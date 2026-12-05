@@ -20,6 +20,9 @@ public final class TalkEngine: @unchecked Sendable {
     /// 声の合成。VOICEVOX Core が見つかれば C API 直結、なければ localhost の TTS サーバー（scripts/tts_server.sh）。
     public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     public let player = AudioPlayer()
+    /// 予定の読み出し（EventKit）。定型の依頼は Router が LLM を通さずに答える。
+    public let schedule: ScheduleSource = EventKitSchedule()
+    private let router = ScheduleRouter()
     public let useAizuchi: Bool
     public private(set) var state = State.idle { didSet { onState?(state) } }
 
@@ -46,6 +49,7 @@ public final class TalkEngine: @unchecked Sendable {
         if useAizuchi {
             for t in ["うん、", "はい、", "えっと、"] { if let r = try? await tts.synthesize(t) { aizuchi.append(r) } }
         }
+        _ = await schedule.requestAccess()      // 初回はカレンダーの許可ダイアログが出る。断られても、予定以外は使える
         try player.start()
     }
 
@@ -115,6 +119,11 @@ public final class TalkEngine: @unchecked Sendable {
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
+            // 定型の依頼（予定の確認）は、LLM を通さずに答える
+            let routed = await self.router.answer(to: text, source: self.schedule)
+            let source: AsyncThrowingStream<String, Error> = routed.map { r in
+                AsyncThrowingStream { c in c.yield(r); c.finish() }
+            } ?? self.llm.stream(messages: messages, maxTokens: 220)
             let producer = Task {
                 var chunker = Chunker()
                 var cur = Emotion.neutral
@@ -142,7 +151,7 @@ public final class TalkEngine: @unchecked Sendable {
                     push(out); out = ""
                 }
                 do {
-                    for try await d in self.llm.stream(messages: messages, maxTokens: 220) {
+                    for try await d in source {
                         self.timer.mark("llm_first_token")
                         feed(d)
                     }

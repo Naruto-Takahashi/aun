@@ -47,6 +47,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>話しかけた声を聞き取るために、マイクを使います。音声は端末の外に出しません。</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>今日・明日の予定と、次の予定を読み上げるために、カレンダーを読みます。予定は端末の外に出しません。</string>
+  <key>NSCalendarsUsageDescription</key><string>今日・明日の予定と、次の予定を読み上げるために、カレンダーを読みます。予定は端末の外に出しません。</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>話しかけた声を文字にするために、音声認識を使います（端末内で処理します）。</string>
 </dict></plist>
 PLIST
