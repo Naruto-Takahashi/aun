@@ -334,3 +334,16 @@ private final class Clock: @unchecked Sendable { var t = now }
         #expect(AddTrigger.shouldTry("25日の午前11時に健康診断"))
     }
 }
+
+@Suite struct HintTests2 {
+    @Test func hourFromWords() {
+        #expect(HourHint.from(ScheduleRouter.normalize("明日の二十 3時に電話")) == 23)
+        #expect(HourHint.from("昼1時に") == 1)
+        #expect(HourHint.from("2時間後") == nil)
+        #expect(MeridiemHint.from("昼1時に打ち合わせ") == "pm")
+    }
+    @Test func notAddWhenImpression() {
+        #expect(!AddTrigger.shouldTry("今日の15時からのドラマ楽しみだな"))
+        #expect(AddTrigger.shouldTry("明日の二十 2時に動作テスト"))
+    }
+}
