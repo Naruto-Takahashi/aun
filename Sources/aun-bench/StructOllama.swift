@@ -1,7 +1,7 @@
 import AunCore
 import Foundation
 
-func benchStructOllama(model: String) async throws {
+func benchStructOllama(model: String, set: String, cases: [StructCase]) async throws {
     func int(_ d: String) -> [String: Any] { ["type": "integer", "description": d] }
     let schema: [String: Any] = [
         "type": "object",
@@ -22,7 +22,7 @@ func benchStructOllama(model: String) async throws {
     var results: [(StructCase, ParsedIntent, Score, Double)] = []
     for round in 0..<2 {
         results = []
-        for c in structCases {
+        for c in cases {
             var req = URLRequest(url: URL(string: "http://localhost:11434/api/chat")!)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -57,6 +57,6 @@ func benchStructOllama(model: String) async throws {
             if round == 1 && !score(c, p).date { print("   raw[\(c.text)] kind=\(raw.dateKind) dayOffset=\(raw.dayOffset) weekday=\(raw.weekday) weekOffset=\(raw.weekOffset) month=\(raw.month) day=\(raw.day)") }
             results.append((c, p, score(c, p), ms))
         }
-        if round == 1 { report(label: "ollama \(model)", results: results) }  // 1 周目はロード込みなので捨てる
+        if round == 1 { report(label: "ollama \(model) [\(set)]", results: results) }  // 1 周目はロード込みなので捨てる
     }
 }

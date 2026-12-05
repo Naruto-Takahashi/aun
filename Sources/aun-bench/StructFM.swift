@@ -4,7 +4,7 @@ import FoundationModels
 
 /// @Generable マクロは Xcode 本体が要る（Command Line Tools だけでは plugin が無い）ので、
 /// 実行時にスキーマを組み立てる DynamicGenerationSchema を使う。
-func benchStructFM() async throws {
+func benchStructFM(set: String, cases: [StructCase], greedy: Bool) async throws {
     guard case .available = SystemLanguageModel.default.availability else { print("fm unavailable"); return }
     func str(_ name: String, _ desc: String, anyOf: [String]? = nil) -> DynamicGenerationSchema.Property {
         let s: DynamicGenerationSchema = anyOf.map { DynamicGenerationSchema(name: name, anyOf: $0) }
@@ -30,12 +30,12 @@ func benchStructFM() async throws {
     var results: [(StructCase, ParsedIntent, Score, Double)] = []
     for round in 0..<2 {
         results = []
-        for c in structCases {
+        for c in cases {
             let session = LanguageModelSession(instructions: structSystem)
             let t0 = clock.now
             var raw = RawIntent()
             do {
-                let o = try await session.respond(to: c.text, schema: schema).content
+                let o = try await session.respond(to: c.text, schema: schema, options: greedy ? GenerationOptions(sampling: .greedy) : GenerationOptions()).content
                 raw.intent = try o.value(String.self, forProperty: "intent")
                 raw.title = try o.value(String.self, forProperty: "title")
                 raw.dateKind = try o.value(String.self, forProperty: "date_kind")
@@ -54,6 +54,6 @@ func benchStructFM() async throws {
             let ms = (clock.now - t0).milliseconds
             results.append((c, p, score(c, p), ms))
         }
-        if round == 1 { report(label: "foundation-models", results: results) }
+        if round == 1 { report(label: "foundation-models\(greedy ? " greedy" : "") [\(set)]", results: results) }
     }
 }
