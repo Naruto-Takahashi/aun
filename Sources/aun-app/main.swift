@@ -26,15 +26,36 @@ func findAssets() -> URL? {
     return nil
 }
 
+/// キャラを載せる透明なウィンドウ。登場・退場の傾きや伸び縮みがはみ出しても切れないよう、キャラの周りに余白を持つ。
 final class PetWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-    init(view: NSView) {
-        super.init(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        contentView = view
+    let character: CharacterView
+    var padX: CGFloat { character.frame.height * 0.14 }
+    var padTop: CGFloat { character.frame.height * 0.12 }
+    /// 余白を除いた、キャラそのものの枠（画面の座標）。
+    var charFrame: NSRect { NSRect(x: frame.minX + padX, y: frame.minY, width: character.frame.width, height: character.frame.height) }
+
+    init(view: CharacterView) {
+        character = view
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let box = NSView()
+        box.addSubview(view)
+        contentView = box
         isOpaque = false; backgroundColor = .clear; hasShadow = false
         isFloatingPanel = true; hidesOnDeactivate = false; isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        relayout(keepingRight: nil)
+    }
+
+    /// キャラの大きさに合わせて、ウィンドウの大きさを決め直す（`keepingRight`: キャラの右端を動かさない）。
+    func relayout(keepingRight right: CGFloat?) {
+        let size = NSSize(width: character.frame.width + 2 * padX, height: character.frame.height + padTop)
+        var f = frame
+        f.size = size
+        if let right { f.origin.x = right - character.frame.width - padX }
+        setFrame(f, display: true)
+        character.setFrameOrigin(NSPoint(x: padX, y: 0))
     }
 }
 
@@ -58,13 +79,15 @@ app.setActivationPolicy(.accessory)
 let window = PetWindow(view: view)
 if let screen = NSScreen.main {
     let f = screen.visibleFrame
-    window.setFrameOrigin(NSPoint(x: f.maxX - window.frame.width - 24, y: f.minY))
+    window.setFrameOrigin(NSPoint(x: f.maxX - 24 - window.padX - view.frame.width, y: f.minY))
 }
 window.orderFrontRegardless()
 view.startIdle()
 
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
-let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.fontSize = CGFloat(Prefs.bubbleFont); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
+let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
+let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
+let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.userScale = CGFloat(Prefs.bubbleScale); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
 
 if args.contains("--demo") {
     let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
@@ -106,8 +129,10 @@ if !args.contains("--demo") {
                             calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)
-        if st == .responding { bubble.begin() }
-        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4) }
+        if st == .responding { bubble.begin(); view.setThinking(true) }
+        if st != .responding { view.setThinking(false) }
+        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: 6) }
+        else { presence.summon() }          // 呼ばれた・話しかけた・声をかけに来た: 出てくる
     } }
     engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
     engine.onEmotion = { e in print("  （表情: \(e.rawValue)）") }
@@ -122,12 +147,18 @@ if !args.contains("--demo") {
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
     // 右クリックで、大きさ・吹き出し・リマインド・書き込み先を変えるメニュー
-    let settingsMenu = MainActor.assumeIsolated { SettingsMenu(view: view, bubble: bubble, engine: engine, reminders: reminders) }
+    let settingsMenu = MainActor.assumeIsolated { SettingsMenu(view: view, bubble: bubble, engine: engine, reminders: reminders, presence: presence, edge: edgeSummon) }
     view.onContextMenu = { e in MainActor.assumeIsolated { settingsMenu.show(with: e, in: view) } }
     // どのアプリを使っていても、ホットキーで話し始め／送信／割り込み（既定 ⌃⇧Space。--hotkey ctrl+cmd+j などで変えられる）
+    MainActor.assumeIsolated {
+        presence.canDismiss = { engine.state == .idle }
+        presence.shouldRestoreEmotion = { engine.state == .listening }
+        presence.peekEnabled = Prefs.peek
+        if Prefs.autoHide { presence.enabled = true; presence.startHidden() }
+    }
     let hotSpec = opt("--hotkey") ?? ProcessInfo.processInfo.environment["AUN_HOTKEY"] ?? "ctrl+shift+space"
     if let parsed = GlobalHotKey.parse(hotSpec) {
-        let hotKey = GlobalHotKey(keyCode: parsed.keyCode, modifiers: parsed.modifiers) { Task { await engine.toggle() } }
+        let hotKey = GlobalHotKey(keyCode: parsed.keyCode, modifiers: parsed.modifiers) { if Prefs.callHotkey { Task { await engine.toggle() } } }
         print(hotKey == nil ? "ホットキー（\(hotSpec)）を登録できませんでした。他のアプリが使っているかもしれません。--hotkey で変えられます。" : "ホットキー: \(hotSpec) で、話し始め／送信／割り込み")
         hotKeyHolder = hotKey
     } else {
@@ -141,6 +172,10 @@ if !args.contains("--demo") {
             exit(1)
         }
         reminders.start()
+        if args.contains("--peek-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(12)); await MainActor.run { presence.previewPeek() } } }
+        if let i = args.firstIndex(of: "--settings") { let pg = i + 1 < args.count ? Int(args[i + 1]) ?? 0 : 0; try? await Task.sleep(for: .seconds(2)); await MainActor.run { settingsMenu.openSettings(page: pg) } }
+        if args.contains("--showcase") { try? await Task.sleep(for: .seconds(3)); await MainActor.run { presence.showcase() } }
+        if args.contains("--motion-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(6)); await MainActor.run { presence.preview() } } }   // 登場・退場の動きの確認用
         if let a = opt("--announce") { try? await Task.sleep(for: .seconds(1)); engine.announce("[通常]" + a) }   // 声かけの確認用: 起動時に 1 度だけ言う
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
     }

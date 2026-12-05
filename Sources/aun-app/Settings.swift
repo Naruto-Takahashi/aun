@@ -5,103 +5,90 @@ import AunCore
 enum Prefs {
     private static let d = UserDefaults.standard
     static var height: Double? { get { d.object(forKey: "height") as? Double } set { d.set(newValue, forKey: "height") } }
-    static var bubbleFont: Double { get { d.object(forKey: "bubbleFont") as? Double ?? 15 } set { d.set(newValue, forKey: "bubbleFont") } }
+    static var bubbleScale: Double { get { d.object(forKey: "bubbleScale") as? Double ?? 1 } set { d.set(newValue, forKey: "bubbleScale") } }
     static var bubbleOn: Bool { get { d.object(forKey: "bubbleOn") as? Bool ?? true } set { d.set(newValue, forKey: "bubbleOn") } }
     static var remind: Int? { get { d.object(forKey: "remind") as? Int } set { d.set(newValue, forKey: "remind") } }
+    static var autoHide: Bool { get { d.object(forKey: "autoHide") as? Bool ?? false } set { d.set(newValue, forKey: "autoHide") } }
+    static var callHotkey: Bool { get { d.object(forKey: "callHotkey") as? Bool ?? true } set { d.set(newValue, forKey: "callHotkey") } }
+    static var callEdge: Bool { get { d.object(forKey: "callEdge") as? Bool ?? true } set { d.set(newValue, forKey: "callEdge") } }
+    static var motionSpeed: Double { get { d.object(forKey: "motionSpeed") as? Double ?? 0.6 } set { d.set(newValue, forKey: "motionSpeed") } }
+    static var peek: Bool { get { d.object(forKey: "peek") as? Bool ?? true } set { d.set(newValue, forKey: "peek") } }
+    /// 使わない動き（動きの名前の集まり）。
+    static var disabledMotions: Set<String> { get { Set(d.stringArray(forKey: "disabledMotions") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "disabledMotions") } }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 
-/// キャラを右クリックしたときのメニュー。変えるとすぐ反映して、保存する。
+/// 右クリックのメニューと、メニューバーのアイコン。設定は、設定ウィンドウで行う。
 @MainActor
 final class SettingsMenu: NSObject {
     let view: CharacterView
     let bubble: BubbleController
     let engine: TalkEngine
     let reminders: ReminderService
-    let heightRange: ClosedRange<Double> = 300...900
-    private var sliderLabels: [NSSlider: (NSTextField, (Double) -> String)] = [:]
+    let presence: PetPresence
+    let edge: EdgeSummon
+    private var statusItem: NSStatusItem?
+    private lazy var settingsWindow = SettingsWindow(owner: self)
 
-    init(view: CharacterView, bubble: BubbleController, engine: TalkEngine, reminders: ReminderService) {
-        self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
+    init(view: CharacterView, bubble: BubbleController, engine: TalkEngine, reminders: ReminderService, presence: PetPresence, edge: EdgeSummon) {
+        self.edge = edge; self.presence = presence; self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
+        super.init()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "aun")
+        item.menu = simpleMenu()
+        statusItem = item
     }
 
-    func show(with event: NSEvent, in nsview: NSView) { NSMenu.popUpContextMenu(build(), with: event, for: nsview) }
+    func show(with event: NSEvent, in nsview: NSView) {
+        presence.cancelDismiss(); presence.menuOpen = true
+        NSMenu.popUpContextMenu(simpleMenu(), with: event, for: nsview)        // 閉じるまで戻らない
+        presence.menuOpen = false
+        presence.scheduleDismiss(after: 4)
+    }
 
-    private func build() -> NSMenu {
+    private func simpleMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.autoenablesItems = false
-
-        menu.addItem(sliderItem("キャラの大きさ", value: Double(view.frame.height), range: heightRange, format: { "\(Int($0 / 7.2))%" }) { [self] v in
-            view.resize(toHeight: CGFloat(v)); bubble.follow(characterHeight: CGFloat(v)); Prefs.height = v
-        })
+        let st = NSMenuItem(title: "設定…", action: #selector(openSettingsDefault), keyEquivalent: ",")
+        st.target = self; menu.addItem(st)
         menu.addItem(.separator())
-
-        let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
-        bubbleOn.target = self; bubbleOn.state = bubble.enabled ? .on : .off
-        menu.addItem(bubbleOn)
-        menu.addItem(sliderItem("吹き出しの文字", value: Double(bubble.fontSize), range: 12...26, format: { "\(Int($0))pt" }) { [self] v in
-            bubble.fontSize = CGFloat(v); Prefs.bubbleFont = v
-        })
-        menu.addItem(.separator())
-
-        let remind = NSMenuItem(title: "予定の前に声をかける", action: nil, keyEquivalent: "")
-        let rsub = NSMenu()
-        for m in [0, 5, 10, 15, 30] {
-            let it = NSMenuItem(title: m == 0 ? "しない" : "\(m) 分前", action: #selector(pickRemind(_:)), keyEquivalent: "")
-            it.target = self; it.tag = m; it.state = reminders.leadMinutes == m ? .on : .off
-            rsub.addItem(it)
-        }
-        remind.submenu = rsub; menu.addItem(remind)
-
-        let cal = NSMenuItem(title: "予定の書き込み先", action: nil, keyEquivalent: "")
-        let csub = NSMenu()
-        let auto = NSMenuItem(title: "おまかせ（Google を優先）", action: #selector(pickCalendar(_:)), keyEquivalent: "")
-        auto.target = self; auto.representedObject = ""; auto.state = engine.schedule.preferredCalendar == nil ? .on : .off
-        csub.addItem(auto)
-        for t in engine.schedule.writableCalendarTitles() {
-            let it = NSMenuItem(title: t.trimmingCharacters(in: .whitespaces), action: #selector(pickCalendar(_:)), keyEquivalent: "")
-            it.target = self; it.representedObject = t; it.state = engine.schedule.preferredCalendar == t ? .on : .off
-            csub.addItem(it)
-        }
-        cal.submenu = csub; menu.addItem(cal)
-        menu.addItem(.separator())
-
-        let quit = NSMenuItem(title: "aun を終了", action: #selector(quit), keyEquivalent: "")
-        quit.target = self
-        menu.addItem(quit)
+        let quit = NSMenuItem(title: "aun を終了", action: #selector(quit), keyEquivalent: "q")
+        quit.target = self; menu.addItem(quit)
         return menu
     }
 
-    /// 「名前  値」の 1 行と、その下のスライダー。スライダーを動かしている間も、メニューは開いたまま、すぐ反映される。
-    private func sliderItem(_ title: String, value: Double, range: ClosedRange<Double>, format: @escaping (Double) -> String, apply: @escaping (Double) -> Void) -> NSMenuItem {
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 50))
-        let name = NSTextField(labelWithString: title); name.font = .menuFont(ofSize: 13); name.frame = NSRect(x: 14, y: 28, width: 150, height: 16)
-        let val = NSTextField(labelWithString: format(value)); val.font = .menuFont(ofSize: 12); val.textColor = .secondaryLabelColor
-        val.alignment = .right; val.frame = NSRect(x: 150, y: 28, width: 76, height: 16)
-        let s = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
-        s.frame = NSRect(x: 14, y: 6, width: 212, height: 20)
-        s.isContinuous = true
-        let h = SliderHandler(label: val, format: format, apply: apply)
-        s.target = h; s.action = #selector(SliderHandler.changed(_:))
-        objc_setAssociatedObject(s, "h", h, .OBJC_ASSOCIATION_RETAIN)
-        box.addSubview(name); box.addSubview(val); box.addSubview(s)
-        let item = NSMenuItem(); item.view = box
-        return item
-    }
-
-    @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
-    @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
-    @objc private func pickCalendar(_ s: NSMenuItem) {
-        let name = (s.representedObject as? String) ?? ""
-        engine.schedule.preferredCalendar = name.isEmpty ? nil : name
-        Prefs.calendar = name
-    }
+    @objc private func openSettingsDefault() { settingsWindow.show(page: 0) }
+    func openSettings(page: Int) { settingsWindow.show(page: page) }
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-/// スライダー 1 本ぶんの、値の表示と反映。
-final class SliderHandler: NSObject {
-    let label: NSTextField, format: (Double) -> String, apply: (Double) -> Void
-    init(label: NSTextField, format: @escaping (Double) -> String, apply: @escaping (Double) -> Void) { self.label = label; self.format = format; self.apply = apply }
-    @MainActor @objc func changed(_ s: NSSlider) { label.stringValue = format(s.doubleValue); apply(s.doubleValue) }
+/// ボタンや値の変更を、クロージャで受ける。
+final class ClosureTarget: NSObject {
+    let run: (NSControl) -> Void
+    init(_ run: @escaping (NSControl) -> Void) { self.run = run }
+    @MainActor @objc func fire(_ sender: NSControl) { run(sender) }
+}
+
+/// 動きを選ぶ 1 行: 使う（チェック）と、見る（▶）。
+final class MotionRow: NSView {
+    private let check: NSButton, play: NSButton
+    private let onToggle: (Bool) -> Void, onPlay: () -> Void
+    init(title: String, on: Bool, toggle: @escaping (Bool) -> Void, play: @escaping () -> Void) {
+        onToggle = toggle; onPlay = play
+        check = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        self.play = NSButton(title: "見る", target: nil, action: nil)
+        super.init(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        check.state = on ? .on : .off
+        check.target = self; check.action = #selector(toggled)
+        check.frame = NSRect(x: 14, y: 2, width: 290, height: 20)
+        self.play.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "見る")
+        self.play.imagePosition = .imageLeading
+        self.play.bezelStyle = .inline; self.play.controlSize = .small
+        self.play.target = self; self.play.action = #selector(played)
+        self.play.frame = NSRect(x: 340, y: 2, width: 60, height: 20)
+        addSubview(check); addSubview(self.play)
+    }
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { false }
+    @objc private func toggled() { onToggle(check.state == .on) }
+    @objc private func played() { onPlay() }
 }
