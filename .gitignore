@@ -1,0 +1,19 @@
+# キャラ素材・音声モデルは再配布しない (docs/adr/0003)
+assets/
+models/
+
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+build/
+*.xcodeproj/
+DerivedData/
+
+# 計測の生データ (集計結果だけを docs/ に残す)
+bench-results/
+
+# macOS
+.DS_Store
+
+# 秘密
+.env
