@@ -31,6 +31,15 @@ case "llama-smoke":      // 同梱用 llama-server の動作確認（モデル�
     let j = try await chat.completeJSON(messages: [ChatMessage(role: "user", content: "明日の10時に歯医者。intent は add_event、hour は 10。")], schema: ["type": "object", "properties": ["intent": ["type": "string", "enum": ["add_event", "other"]], "hour": ["type": "integer"]], "required": ["intent", "hour"]], timeout: 30)
     print("JSON:", j)
     chat.stop()
+case "engine-smoke":      // 入っている VOICEVOX エンジンでの合成を確かめる（再生はしない）
+    let e = VoicevoxEngine()
+    print("本物のエンジン（WhiteCUL あり）:", await e.isUp())
+    for style in [VoicevoxClient.styleNormal, VoicevoxClient.styleHappy] {
+        let t0 = ContinuousClock.now
+        let r = try await e.synthesize("こんにちは、マスター。", style: style, speed: 1.1)
+        print("style \(style): \(r.samples.count) サンプル / \(Int(r.sampleRate))Hz / モーラ \(r.moras.count) / \(ContinuousClock.now - t0)")
+        print("   先頭のモーラ:", r.moras.prefix(3).map { "\($0.text)@\($0.start)" })
+    }
 case "stt-sa": try await benchSpeechAnalyzer(files: Array(CommandLine.arguments.dropFirst(2)))
 case "llm-ollama": try await benchOllama(model: CommandLine.arguments.dropFirst(2).first ?? "qwen3:4b-instruct-2507-q4_K_M")
 case "struct-ollama":
