@@ -118,6 +118,7 @@ final class CharacterView: NSView {
         layoutBody()
         build(tree, dir: assetsDir, path: "")
         apply()
+        layers["!左腕/*基本"]?.isHidden = false; layers["!右腕/*基本"]?.isHidden = false     // 腕は、切り替えのときだけ触る
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -160,9 +161,7 @@ final class CharacterView: NSView {
         }
         // 常に表示するもの
         for k in ["!後髪", "!体", "!顔色など/鼻"] { layers[k]?.isHidden = false }
-        let (lArm, rArm) = armPose.keys
-        show(["!左腕/*\(lArm)"], prefix: "!左腕/")
-        show(["!右腕/*\(rArm)"], prefix: "!右腕/")
+
         // 目
         var eyeKeys: Set<String> = []
         switch blinking ? Look.Eyes.closed("なごみ") : look.eyes {
@@ -255,29 +254,42 @@ final class CharacterView: NSView {
         }
     }
 
+    private var shownArms = (l: "基本", r: "基本")
+    private var armZ: CGFloat = 0
+
     private func setArms(_ pose: ArmPose, wave: Bool) {
         armPose = pose
-        apply()
-        let k = frame.height / 720
-        for (name, l) in layers where (name.hasPrefix("!左腕/") || name.hasPrefix("!右腕/")) && !l.isHidden {
-            let left = name.hasPrefix("!左腕/")
-            // 切り替えは、肩を動かさず、ごく短いフェードで、つなぎ目を目立たなくする
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.0; fade.toValue = 1.0; fade.duration = 0.12
-            l.add(fade, forKey: "fade")
-            if wave && !name.hasSuffix("*基本") {
-                // 腕の絵は 1 枚で、肩（袖のつけ根）が体に重なっている。回すと、肩で切れて見えるので、回さない。
-                // 手を振る代わりに、上げた手を、小さく上下に弾ませる。
-                let w = CAKeyframeAnimation(keyPath: "transform.translation.y")
-                w.values = [0, 5, 0, 5, 0, 4, 0].map { $0 * k }
-                w.keyTimes = [0, 0.16, 0.34, 0.52, 0.7, 0.86, 1]
-                w.duration = 1.0; w.isAdditive = true
-                w.timingFunctions = (0..<6).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
-                l.add(w, forKey: "wave")
-            }
-            _ = k
+        let (l, r) = pose.keys
+        crossfadeArm("!左腕/*", to: l, current: shownArms.l)
+        crossfadeArm("!右腕/*", to: r, current: shownArms.r)
+        shownArms = (l, r)
+        // 切り替えが済んだら、使っていない絵を隠す
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in self?.hideUnusedArms() }
+        hairSwing(0.025)
+    }
+
+    /// 新しい腕を、古い腕の上に重ねて、不透明度を上げていく（古い腕は消さない）。切り替えの途中で、肩が欠けたり光ったりしない。
+    private func crossfadeArm(_ prefix: String, to: String, current: String) {
+        guard to != current, let new = layers[prefix + to] else { return }
+        armZ += 1
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        new.zPosition = armZ; new.opacity = 1; new.isHidden = false
+        CATransaction.commit()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0; fade.toValue = 1.0; fade.duration = 0.14
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        new.add(fade, forKey: "fade")
+    }
+
+    private func hideUnusedArms() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (name, l) in layers {
+            let isLeft = name.hasPrefix("!左腕/*"), isRight = name.hasPrefix("!右腕/*")
+            guard isLeft || isRight else { continue }
+            let cur = isLeft ? shownArms.l : shownArms.r
+            if name.hasSuffix("*" + cur) { l.isHidden = false } else { l.isHidden = true; l.zPosition = 0 }
         }
-        hairSwing(0.035)                    // 腕を動かすと、髪も少しなびく
+        CATransaction.commit()
     }
 
     // MARK: 髪の二次運動（動きに遅れて、揺れる）
@@ -349,6 +361,9 @@ final class CharacterView: NSView {
             self.scheduleGaze()
         }
     }
+
+    /// 視線を向ける（キャンバス上の点数。正が右）。
+    func glance(dx: CGFloat, dy: CGFloat = 0) { moveGaze(dx: dx, dy: dy) }
 
     /// 黒目をずらす（キャンバス上の点数）。素早く（約 0.09 秒）動かす。
     private func moveGaze(dx: CGFloat, dy: CGFloat) {

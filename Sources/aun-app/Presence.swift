@@ -18,6 +18,10 @@ final class PetPresence: NSObject {
     }
 
     var enabled = false
+    /// ときどき、呼ばれなくても、様子を見に来る（隠れているときだけ）。
+    var peekEnabled = true { didSet { if peekEnabled { schedulePeek() } else { peekTimer?.invalidate(); peekTimer = nil } } }
+    private var peekTimer: Timer?
+    private var isPeeking = false
     /// 動きの速さ（1 が基準の速さ、小さいほどゆっくり）。
     var speed = 0.6
     private(set) var isShown = true
@@ -40,7 +44,7 @@ final class PetPresence: NSObject {
     /// 出てくる。すでに出ていれば、引っ込む予約を取り消すだけ。
     func summon() {
         cancelDismiss()
-        guard !isShown || isExiting else { return }
+        guard !isShown || isExiting || isPeeking else { return }     // 覗いている途中で呼ばれたら、そのまま全身で出てくる
         enter()
     }
 
@@ -78,11 +82,96 @@ final class PetPresence: NSObject {
     /// 設定で切り替えたとき。オンにしたら引っ込み、オフにしたら出てくる。
     func setEnabled(_ on: Bool) {
         enabled = on
+        if on { schedulePeek(first: true) } else { peekTimer?.invalidate(); peekTimer = nil }
         if on { scheduleDismiss(after: 1.2) } else { cancelDismiss(); if !isShown { enter() } }
     }
 
     /// 起動時に、最初から隠れておく。
-    func startHidden() { isShown = false; window.orderOut(nil) }
+    func startHidden() { isShown = false; window.orderOut(nil); schedulePeek(first: true) }
+
+    // MARK: 様子を見に来る
+
+    /// 次の訪問の予約。隠れているとき、10〜25 分おきに、ふらっと来る（最初の 1 回は、見つけやすいよう早め）。
+    func schedulePeek(first: Bool = false) {
+        peekTimer?.invalidate()
+        guard enabled && peekEnabled else { peekTimer = nil; return }
+        let wait = first ? Double.random(in: 180...480) : Double.random(in: 600...1500)
+        peekTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.isShown && self.canDismiss() { Double.random(in: 0...1) < 0.7 ? self.peek() : self.visit() }
+                self.schedulePeek()
+            }
+        }
+    }
+
+    /// ちらっと覗きに来る: 画面の端から、体を斜めにして顔を出し、中の様子を見回して、また引っ込む。
+    func peek() {
+        guard !isShown else { return }
+        let s = side
+        let f = (window.screen ?? NSScreen.main)?.frame ?? .zero
+        let charW = window.charFrame.width, pad = window.padX
+        let visible: CGFloat = 0.42                                  // 体の見える割合
+        let peekX = s > 0 ? f.maxX - pad - visible * charW : f.minX + visible * charW - pad - charW
+        let startX = offX(s), y = home.y
+        isShown = true; isExiting = false; isPeeking = true
+        window.alphaValue = 1
+        window.setFrameOrigin(NSPoint(x: startX, y: y))
+        window.orderFrontRegardless()
+        view.set(emotion: .neutral)
+        var did = Set<Int>()
+        var lastX = startX, lastRaw = 0.0
+        run { [self] raw in
+            let t = raw * speed
+            let dt = raw - lastRaw; lastRaw = raw
+            var x = peekX, rot = 0.0
+            func ease(_ q: Double) -> Double { let c = min(max(q, 0), 1); return 1 - pow(1 - c, 3) }
+            if t < 1.2 {                                            // そーっと入ってくる
+                let p = ease(t / 1.2)
+                x = startX + (peekX - startX) * p
+                rot = Double(s) * 0.12 * p
+            } else if t < 3.6 {                                     // 見回す（ゆっくり左右に少し揺れる）
+                let u = t - 1.2
+                x = peekX - Double(s) * 3 * sin(u * 1.3)
+                rot = Double(s) * (0.12 + 0.012 * sin(u * 1.7))
+                if t > 1.5 && did.insert(1).inserted { view.glance(dx: CGFloat(-s) * 9, dy: -1) }     // 中のほうを見る
+                if t > 2.3 && did.insert(2).inserted { view.glance(dx: CGFloat(s) * 4, dy: 1) }
+                if t > 3.0 && did.insert(3).inserted { view.glance(dx: 0, dy: 0); view.set(emotion: .shy) }   // 目が合って、はっとする
+            } else {                                                // 引っ込む
+                let q = min(1, (t - 3.6) / 0.9), e = q * q * q
+                x = peekX + (startX - peekX) * e
+                rot = Double(s) * (0.12 * (1 - q) - 0.03 * q)
+            }
+            window.setFrameOrigin(NSPoint(x: x, y: y))
+            if dt > 0 { view.driveHair(vx: (x - lastX) / dt, dt: dt) }
+            lastX = x
+            view.setPose(rot: CGFloat(rot))
+            if t >= 4.5 {
+                isShown = false; isPeeking = false
+                window.orderOut(nil); view.setPose(); view.settleHair(); view.set(emotion: .neutral)
+                window.setFrameOrigin(NSPoint(x: home.x, y: y))
+                return false
+            }
+            return true
+        }
+    }
+
+    /// 全身で来て、片手を挙げて、帰る。
+    func visit() {
+        guard !isShown else { return }
+        enter()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0 / speed) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.isShown, self.canDismiss(), self.enabled { self.exit() } }
+        }
+    }
+
+
+    /// 動きの確認用: 隠れてから、覗きに来る。
+    func previewPeek() {
+        cancelDismiss()
+        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 / speed) { [self] in MainActor.assumeIsolated { peek() } } }
+        else { peek() }
+    }
 
     /// 動きの確認用: 退場して、少ししてから登場する。
     func preview() {
@@ -106,7 +195,7 @@ final class PetPresence: NSObject {
     private func enter() {
         let s = side
         let fromX = isShown ? window.frame.origin.x : offX(s)
-        isExiting = false; isShown = true
+        isExiting = false; isShown = true; isPeeking = false
         let toX = home.x, y = home.y
         let span = abs(fromX - toX)
         view.set(emotion: .happy)                       // にこっと来る

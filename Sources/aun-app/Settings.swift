@@ -12,6 +12,7 @@ enum Prefs {
     static var callHotkey: Bool { get { d.object(forKey: "callHotkey") as? Bool ?? true } set { d.set(newValue, forKey: "callHotkey") } }
     static var callEdge: Bool { get { d.object(forKey: "callEdge") as? Bool ?? true } set { d.set(newValue, forKey: "callEdge") } }
     static var motionSpeed: Double { get { d.object(forKey: "motionSpeed") as? Double ?? 0.6 } set { d.set(newValue, forKey: "motionSpeed") } }
+    static var peek: Bool { get { d.object(forKey: "peek") as? Bool ?? true } set { d.set(newValue, forKey: "peek") } }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 
@@ -55,6 +56,12 @@ final class SettingsMenu: NSObject {
         let hk = NSMenuItem(title: "ホットキー（⌃⇧Space）", action: #selector(toggleHotkey), keyEquivalent: "")
         hk.target = self; hk.state = Prefs.callHotkey ? .on : .off; csub2.addItem(hk)
         call.submenu = csub2; menu.addItem(call)
+        let peekItem = NSMenuItem(title: "ときどき様子を見に来る", action: #selector(togglePeek), keyEquivalent: "")
+        peekItem.target = self; peekItem.state = presence.peekEnabled ? .on : .off
+        menu.addItem(peekItem)
+        let peekNow = NSMenuItem(title: "様子を見に来る動きを見る", action: #selector(previewPeek), keyEquivalent: "")
+        peekNow.target = self
+        menu.addItem(peekNow)
         let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
         prev.target = self
         menu.addItem(prev)
@@ -116,6 +123,8 @@ final class SettingsMenu: NSObject {
 
     @objc private func toggleEdge() { edge.enabled.toggle(); Prefs.callEdge = edge.enabled }
     @objc private func toggleHotkey() { Prefs.callHotkey.toggle() }
+    @objc private func togglePeek() { presence.peekEnabled.toggle(); Prefs.peek = presence.peekEnabled }
+    @objc private func previewPeek() { presence.previewPeek() }
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
     @objc private func previewMotion() { presence.preview() }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
