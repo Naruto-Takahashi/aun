@@ -14,11 +14,13 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private let voiceButton = NSButton(title: "", target: nil, action: nil)
     private let voiceBar = NSProgressIndicator()
     private let voiceNote = NSTextField(labelWithString: "")
+    private let llmHeader = NSTextField(labelWithString: "")
     private let llmStatus = NSTextField(labelWithString: "")
     private let llmButton = NSButton(title: "", target: nil, action: nil)
     private let llmBar = NSProgressIndicator()
     private let llmNote = NSTextField(labelWithString: "")
     private let startButton = NSButton(title: "はじめる", target: nil, action: nil)
+    private let switchButton = NSButton(title: "", target: nil, action: nil)
     private var targets: [ClosureTarget] = []
     private var timer: Timer?
     private var status = SetupStatus(voice: nil, ollamaRunning: false, modelInstalled: false)
@@ -55,7 +57,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         voiceNote.lineBreakMode = .byTruncatingTail; v.addSubview(voiceNote)
 
         // LLM
-        v.addSubview(label("頭脳（Ollama とモデル）", size: 13, weight: .semibold, y: 142))
+        llmHeader.frame = NSRect(x: 28, y: 142, width: 464, height: 19); llmHeader.font = .systemFont(ofSize: 13, weight: .semibold); v.addSubview(llmHeader)
         llmStatus.frame = NSRect(x: 28, y: 118, width: 300, height: 20); llmStatus.font = .systemFont(ofSize: 13); v.addSubview(llmStatus)
         llmButton.frame = NSRect(x: 340, y: 114, width: 152, height: 28); v.addSubview(llmButton)
         llmBar.frame = NSRect(x: 28, y: 98, width: 464, height: 10); llmBar.style = .bar; llmBar.isHidden = true; v.addSubview(llmBar)
@@ -67,6 +69,13 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         v.addSubview(startButton)
         act(voiceButton) { [weak self] in self?.voiceAction() }
         act(llmButton) { [weak self] in self?.llmAction() }
+        switchButton.frame = NSRect(x: 24, y: 14, width: 330, height: 24); switchButton.isBordered = false
+        switchButton.alignment = .left; switchButton.font = .systemFont(ofSize: 11); switchButton.contentTintColor = .linkColor
+        v.addSubview(switchButton)
+        act(switchButton) { [weak self] in
+            Prefs.llmBackend = Prefs.useLlama ? "ollama" : "llama"
+            self?.llmNote.stringValue = ""; self?.refresh()
+        }
         act(startButton) { [weak self] in self?.finish() }
         window.contentView = v
     }
@@ -85,11 +94,13 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    func windowWillClose(_ notification: Notification) { timer?.invalidate(); if !status.ready { NSApp.terminate(nil) } }
+    /// 初回の起動で、用意ができないまま閉じたら、終了する（キャラが出ないので）。
+    var quitIfNotReady = false
+    func windowWillClose(_ notification: Notification) { timer?.invalidate(); if quitIfNotReady && !status.ready { NSApp.terminate(nil) } }
 
     private func refresh() {
         Task {
-            let s = await SetupStatus.check(model: model)
+            let s = Prefs.useLlama ? await SetupStatus.check(llama: Prefs.llamaModel) : await SetupStatus.check(model: model)
             await MainActor.run { status = s; render() }
         }
     }
@@ -108,19 +119,36 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             } else { voiceStatus.stringValue = "声がありません"; voiceButton.title = "声を取得（約\(VoicevoxInstaller.approxSizeMB)MB）" }
         }
         // LLM
-        let rec = OllamaSetup.recommendedModel()
-        if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(model)）"; llmButton.isHidden = true }
-        else {
-            llmButton.isHidden = false
-            if llmBusy { llmStatus.stringValue = "モデルを取得しています…"; llmButton.title = "中止" }
-            else if !status.ollamaRunning {
-                if OllamaSetup.isInstalled { llmStatus.stringValue = "Ollama が動いていません"; llmButton.title = "Ollama を起動" }
-                else { llmStatus.stringValue = "Ollama がありません"; llmButton.title = "ダウンロードページを開く" }
-            } else {
-                llmStatus.stringValue = "モデル（\(model)）がありません"
-                llmButton.title = "モデルを取得（約\(String(format: "%.1f", model == rec.name ? rec.sizeGB : 5.2))GB）"
+        llmHeader.stringValue = Prefs.useLlama ? "頭脳（aun の LLM）" : "頭脳（Ollama とモデル）"
+        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす（試験）"
+        if Prefs.useLlama {
+            let m = Prefs.llamaModel
+            if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(m.label)）"; llmButton.isHidden = true }
+            else {
+                llmButton.isHidden = false
+                if llmBusy { llmStatus.stringValue = "取得しています…"; llmButton.title = "中止" }
+                else {
+                    llmStatus.stringValue = "aun の LLM がありません"
+                    let mb = (status.ollamaRunning ? 0 : Double(LlamaRuntime.approxRuntimeMB)) + (status.modelInstalled ? 0 : m.sizeGB * 1024)
+                    llmButton.title = "取得（約\(mb >= 1024 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb))）"
+                    llmNote.stringValue = "この Mac のおすすめは \(LlamaRuntime.recommended().label) です。"
+                }
             }
-            if !llmBusy { llmNote.stringValue = "この Mac のおすすめは \(rec.name)（約\(String(format: "%.1f", rec.sizeGB))GB）です。" }
+        } else {
+            let rec = OllamaSetup.recommendedModel()
+            if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(model)）"; llmButton.isHidden = true }
+            else {
+                llmButton.isHidden = false
+                if llmBusy { llmStatus.stringValue = "モデルを取得しています…"; llmButton.title = "中止" }
+                else if !status.ollamaRunning {
+                    if OllamaSetup.isInstalled { llmStatus.stringValue = "Ollama が動いていません"; llmButton.title = "Ollama を起動" }
+                    else { llmStatus.stringValue = "Ollama がありません"; llmButton.title = "ダウンロードページを開く" }
+                } else {
+                    llmStatus.stringValue = "モデル（\(model)）がありません"
+                    llmButton.title = "モデルを取得（約\(String(format: "%.1f", model == rec.name ? rec.sizeGB : 5.2))GB）"
+                }
+                if !llmBusy { llmNote.stringValue = "この Mac のおすすめは \(rec.name)（約\(String(format: "%.1f", rec.sizeGB))GB）です。" }
+            }
         }
         startButton.isEnabled = status.ready
     }
@@ -166,6 +194,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 
     private func llmAction() {
         if llmBusy { pullTask?.cancel(); return }
+        if Prefs.useLlama { llamaAction(); return }
         if !status.ollamaRunning {
             if OllamaSetup.isInstalled { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Ollama.app")); llmNote.stringValue = "Ollama が起動するのを待っています…" }
             else { NSWorkspace.shared.open(OllamaSetup.downloadPage); llmNote.stringValue = "入れたら、この画面に戻ってください。自動で見つけます。" }
@@ -187,9 +216,31 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private func llamaAction() {
+        llmBusy = true; llmBar.isHidden = false; llmBar.isIndeterminate = false; llmBar.minValue = 0; llmBar.maxValue = 1; llmBar.doubleValue = 0; render()
+        let m = Prefs.llamaModel
+        let needRuntime = !LlamaRuntime.runtimeInstalled, needModel = !LlamaRuntime.modelInstalled(m)
+        pullTask = Task {
+            func show(_ what: String, _ f: Double) { DispatchQueue.main.async { [weak self] in self?.llmBar.doubleValue = f; self?.llmNote.stringValue = "\(what)  \(Int(f * 100))%" } }
+            do {
+                if needRuntime { try await LlamaRuntime.installRuntime { show("llama-server を取得中", $0) } }
+                if needModel { try await LlamaRuntime.installModel(m) { show("\(m.label) を取得中", $0) } }
+            } catch is CancellationError { await MainActor.run { llmNote.stringValue = "中止しました（続きから再開できます）" } }
+            catch { await MainActor.run { llmNote.stringValue = error.localizedDescription } }
+            await MainActor.run { llmBusy = false; llmBar.isHidden = true; refresh() }
+        }
+    }
+
     private func finish() {
         timer?.invalidate()
         window.close()
         onReady()
     }
+}
+
+
+/// 用意ができたので、aun を起動し直す。
+@MainActor func relaunchApp() {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-n", Bundle.main.bundlePath]
+    try? p.run(); NSApp.terminate(nil)
 }

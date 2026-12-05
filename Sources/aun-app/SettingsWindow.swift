@@ -78,6 +78,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var current = 0
     private let titles: [(String, String)] = [("表示", "textformat.size"), ("出入り", "arrow.left.and.right"), ("動き", "figure.walk"), ("予定", "calendar"), ("その他", "gearshape")]
     private var targets: [ClosureTarget] = []
+    private var setup: SetupWindow?
 
     init(owner: SettingsMenu) {
         o = owner
@@ -191,6 +192,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         f.toggle("ログイン時に起動する", on: SMAppService.mainApp.status == .enabled) { on in
             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
             catch { AunLog.write("ログイン時の起動の設定に失敗: \(error)") }
+        }
+        f.header("セットアップ")
+        f.note("声と LLM の状態を見たり、取得したりできます。")
+        f.button("セットアップを開く") { [weak self] in
+            guard let self else { return }
+            let su = SetupWindow(model: Prefs.llmModel) { relaunchApp() }
+            self.setup = su; su.show()
         }
         f.header("終了")
         f.button("aun を終了") { NSApp.terminate(nil) }

@@ -55,6 +55,12 @@ public struct SetupStatus: Sendable {
     public init(voice: VoiceDiscovery.Kind?, ollamaRunning: Bool, modelInstalled: Bool) { self.voice = voice; self.ollamaRunning = ollamaRunning; self.modelInstalled = modelInstalled }
     public var ready: Bool { voice != nil && ollamaRunning && modelInstalled }
 
+    /// aun に同梱する llama-server を使う場合: 本体とモデルが、取得済みか。
+    public static func check(llama model: LlamaRuntime.Model) async -> SetupStatus {
+        let v = await VoiceDiscovery.discover()
+        return SetupStatus(voice: v?.kind, ollamaRunning: LlamaRuntime.runtimeInstalled, modelInstalled: LlamaRuntime.modelInstalled(model))
+    }
+
     public static func check(model: String) async -> SetupStatus {
         let v = await VoiceDiscovery.discover()
         let models = await OllamaSetup.installedModels()

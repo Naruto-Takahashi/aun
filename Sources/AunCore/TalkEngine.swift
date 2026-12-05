@@ -39,10 +39,10 @@ public final class TalkEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var played: [String] = []
 
-    public init(model: String, tts: SpeechBackend, useAizuchi: Bool = true, calendar: String? = nil) {
+    public init(model: String, tts: SpeechBackend, llm: (any LanguageModel)? = nil, useAizuchi: Bool = true, calendar: String? = nil) {
         self.tts = tts
         schedule = EventKitSchedule(preferredCalendar: calendar)
-        llm = OllamaChat(model: model)
+        self.llm = llm ?? OllamaChat(model: model)
         self.useAizuchi = useAizuchi
     }
 

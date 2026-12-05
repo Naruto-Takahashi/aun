@@ -38,3 +38,22 @@ import Foundation
         #expect(m[1].start.seconds > m[0].start.seconds)
     }
 }
+
+@Suite struct LlamaTests {
+    @Test func reads_streamed_text_from_sse() {
+        let line = #"{"choices":[{"finish_reason":null,"index":0,"delta":{"content":"こんにちは"}}]}"#
+        #expect(LlamaServerChat.delta(fromSSE: line) == "こんにちは")
+        #expect(LlamaServerChat.delta(fromSSE: #"{"choices":[{"delta":{"role":"assistant","content":null}}]}"#) == nil)
+        #expect(LlamaServerChat.delta(fromSSE: "not json") == nil)
+    }
+    @Test func recommends_a_smaller_model_for_small_ram() {
+        #expect(LlamaRuntime.recommended(ramBytes: 8 << 30).id == "qwen3-4b-instruct-2507")
+        #expect(LlamaRuntime.recommended(ramBytes: 32 << 30).id == "qwen3-8b")
+        #expect(OllamaSetup.recommendedModel(ramBytes: 8 << 30).name.hasPrefix("qwen3:4b"))
+    }
+    @Test func sha256_of_a_file() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("aun-sha-\(UUID().uuidString)")
+        try Data("abc".utf8).write(to: u); defer { try? FileManager.default.removeItem(at: u) }
+        #expect(try LlamaRuntime.sha256(of: u) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+}

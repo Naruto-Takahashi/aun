@@ -17,6 +17,11 @@ enum Prefs {
     static var disabledMotions: Set<String> { get { Set(d.stringArray(forKey: "disabledMotions") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "disabledMotions") } }
     /// 会話に使うモデル（セットアップで選んだもの。未設定なら、この Mac に合うもの）。
     static var llmModel: String { get { d.string(forKey: "llmModel") ?? OllamaSetup.recommendedModel().name } set { d.set(newValue, forKey: "llmModel") } }
+    /// LLM の動かし方: "ollama"（別に入れた Ollama）か "llama"（aun が取得する llama-server。試験）。
+    static var llmBackend: String { get { d.string(forKey: "llmBackend") ?? "ollama" } set { d.set(newValue, forKey: "llmBackend") } }
+    static var useLlama: Bool { llmBackend == "llama" }
+    static var llamaModelID: String { get { d.string(forKey: "llamaModel") ?? LlamaRuntime.recommended().id } set { d.set(newValue, forKey: "llamaModel") } }
+    static var llamaModel: LlamaRuntime.Model { LlamaRuntime.models.first { $0.id == llamaModelID } ?? LlamaRuntime.recommended() }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 

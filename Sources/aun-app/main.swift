@@ -135,24 +135,22 @@ let setupNeeded: Bool = {
     if args.contains("--setup") { return true }
     if voiceFound == nil { return true }
     let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var ok = false
-    Task { ok = await SetupStatus.check(model: chosenModel).ready; sem.signal() }; sem.wait(); return !ok
+    Task { ok = await (Prefs.useLlama ? SetupStatus.check(llama: Prefs.llamaModel) : SetupStatus.check(model: chosenModel)).ready; sem.signal() }; sem.wait(); return !ok
 }()
 
 if setupNeeded {
     window.orderOut(nil)
     MainActor.assumeIsolated {
-        let su = SetupWindow(model: chosenModel) {
-            // 用意できたので、起動し直す
-            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-n", Bundle.main.bundlePath]
-            try? p.run(); NSApp.terminate(nil)
-        }
+        let su = SetupWindow(model: chosenModel) { relaunchApp() }
+        su.quitIfNotReady = true
         nonisolated(unsafe) let keep = su; setupKeeper = keep
         su.show()
         if let out = opt("--setup-snapshot") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { su.snapshot(to: URL(fileURLWithPath: out)); exit(0) } }
     }
 } else if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
-    let engine = TalkEngine(model: chosenModel, tts: voiceFound!.backend, useAizuchi: !args.contains("--no-aizuchi"),
+    let llamaChat: LlamaServerChat? = Prefs.useLlama ? LlamaServerChat(modelName: Prefs.llamaModel.label, modelPath: LlamaRuntime.modelURL(Prefs.llamaModel)) : nil
+    let engine = TalkEngine(model: chosenModel, tts: voiceFound!.backend, llm: llamaChat, useAizuchi: !args.contains("--no-aizuchi"),
                             calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)
@@ -171,6 +169,7 @@ if setupNeeded {
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
+    NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in llamaChat?.stop() }       // 同梱の llama-server も止める
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
     // 右クリックで、大きさ・吹き出し・リマインド・書き込み先を変えるメニュー
