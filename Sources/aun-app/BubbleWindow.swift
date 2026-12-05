@@ -1,9 +1,49 @@
 import AppKit
+import AunCore
+
+/// 吹き出しの色（感情ごと）。
+struct BubbleStyle {
+    let fill: NSColor, line: NSColor
+    static func of(_ e: Emotion) -> BubbleStyle {
+        func c(_ r: Int, _ g: Int, _ b: Int) -> NSColor { NSColor(calibratedRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1) }
+        switch e {
+        case .neutral: return .init(fill: c(255, 255, 255), line: c(74, 90, 115))
+        case .happy: return .init(fill: c(255, 247, 230), line: c(232, 162, 58))
+        case .worried: return .init(fill: c(234, 241, 255), line: c(91, 134, 214))
+        case .surprised: return .init(fill: c(255, 251, 224), line: c(214, 176, 30))
+        case .troubled: return .init(fill: c(241, 238, 252), line: c(138, 120, 208))
+        case .shy: return .init(fill: c(255, 238, 243), line: c(229, 127, 160))
+        }
+    }
+}
+
+/// 四隅のうち右下だけを尖らせた角丸の箱。尖らせた角が、キャラへの吹き口になる。
+final class BubbleBox: NSView {
+    var style = BubbleStyle.of(.neutral) { didSet { needsDisplay = true } }
+    private let radius: CGFloat = 18, lineWidth: CGFloat = 2
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), k = radius
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: r.minX + k, y: r.minY))
+        p.line(to: NSPoint(x: r.maxX, y: r.minY))                                   // 右下は尖らせる
+        p.line(to: NSPoint(x: r.maxX, y: r.maxY - k))
+        p.appendArc(withCenter: NSPoint(x: r.maxX - k, y: r.maxY - k), radius: k, startAngle: 0, endAngle: 90)
+        p.line(to: NSPoint(x: r.minX + k, y: r.maxY))
+        p.appendArc(withCenter: NSPoint(x: r.minX + k, y: r.maxY - k), radius: k, startAngle: 90, endAngle: 180)
+        p.line(to: NSPoint(x: r.minX, y: r.minY + k))
+        p.appendArc(withCenter: NSPoint(x: r.minX + k, y: r.minY + k), radius: k, startAngle: 180, endAngle: 270)
+        p.close()
+        style.fill.setFill(); p.fill()
+        style.line.setStroke(); p.lineWidth = lineWidth; p.lineJoinStyle = .miter; p.stroke()
+    }
+}
 
 /// キャラの横に出す、字幕の吹き出し。クリックは素通しにする。
 @MainActor
 final class BubbleWindow: NSPanel {
     private let label = NSTextField(wrappingLabelWithString: "")
+    private let box = BubbleBox()
     private let maxWidth: CGFloat = 360
 
     init() {
@@ -13,14 +53,8 @@ final class BubbleWindow: NSPanel {
         ignoresMouseEvents = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.backgroundColor = NSColor(calibratedWhite: 1, alpha: 0.94).cgColor
-        box.layer?.cornerRadius = 16
-        box.layer?.borderWidth = 1
-        box.layer?.borderColor = NSColor(calibratedRed: 0.55, green: 0.7, blue: 0.9, alpha: 1).cgColor
-        label.font = .systemFont(ofSize: 15)
-        label.textColor = NSColor(calibratedWhite: 0.15, alpha: 1)
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.textColor = NSColor(calibratedWhite: 0.13, alpha: 1)
         label.preferredMaxLayoutWidth = maxWidth - 28
         label.isSelectable = false
         box.addSubview(label)
@@ -28,9 +62,10 @@ final class BubbleWindow: NSPanel {
     }
 
     /// 文字を替えて、`anchor`（キャラのウィンドウ）の左上あたりに置く。空なら隠す。
-    func show(_ text: String, near anchor: NSWindow) {
+    func show(_ text: String, emotion: Emotion, near anchor: NSWindow) {
         guard !text.isEmpty else { orderOut(nil); return }
         label.stringValue = text
+        box.style = BubbleStyle.of(emotion)
         let size = label.sizeThatFits(NSSize(width: maxWidth - 28, height: .greatestFiniteMagnitude))
         let w = min(maxWidth, size.width + 28), h = size.height + 24
         label.frame = NSRect(x: 14, y: 12, width: w - 28, height: size.height)
@@ -53,12 +88,12 @@ final class BubbleController {
     func begin() { text = ""; gen += 1 }
 
     /// `delay` 秒後（その文の声が鳴り始めるとき）に、文を足して見せる。
-    func add(_ sentence: String, after delay: Double, near anchor: NSWindow) {
+    func add(_ sentence: String, emotion: Emotion, after delay: Double, near anchor: NSWindow) {
         let g = gen
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
             MainActor.assumeIsolated {
                 guard g == gen else { return }
-                text += sentence; window.show(text, near: anchor)
+                text += sentence; window.show(text, emotion: emotion, near: anchor)
             }
         }
     }
