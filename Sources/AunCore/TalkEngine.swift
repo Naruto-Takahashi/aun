@@ -111,16 +111,24 @@ public final class TalkEngine: @unchecked Sendable {
 
     // MARK: 応答
 
-    private func respond(to text: String) {
+    /// こちらから話しかける（予定の前の声かけなど）。話し中・応答中は何もせず false を返す。
+    @discardableResult
+    public func announce(_ text: String) -> Bool {
+        guard state == .idle else { return false }
+        respond(to: "", preset: text)
+        return true
+    }
+
+    private func respond(to text: String, preset: String? = nil) {
         state = .responding
-        history.append(ChatMessage(role: "user", content: text))
+        if preset == nil { history.append(ChatMessage(role: "user", content: text)) }
         lock.withLock { played = [] }
         let messages = [ChatMessage(role: "system", content: Persona.systemPrompt())] + history
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
             // 定型の依頼（予定の確認）は、LLM を通さずに答える
-            let routed = await self.router.answer(to: text, source: self.schedule)
+            let routed: String? = if let preset { preset } else { await self.router.answer(to: text, source: self.schedule) }
             let source: AsyncThrowingStream<String, Error> = routed.map { r in
                 AsyncThrowingStream { c in c.yield(r); c.finish() }
             } ?? self.llm.stream(messages: messages, maxTokens: 220)
