@@ -87,9 +87,17 @@ public enum EventDraftBuilder {
 public enum MeridiemHint {
     public static func from(_ text: String) -> String {
         let t = text.lowercased()
-        let pm = ["午後", "夜", "晩", "夕方", "夕", "pm", "ごご"].contains(where: t.contains)
+        let pm = ["午後", "夜", "晩", "夕方", "夕", "昼", "pm", "ごご"].contains(where: t.contains)
         let am = ["午前", "朝", "早朝", "明け方", "am", "ごぜん"].contains(where: t.contains)
         return pm == am ? "" : (pm ? "pm" : "am")      // どちらもない、または両方あるときは、決めない
+    }
+}
+
+/// 時は、発話の言葉から決める（「昼1時」を 12 時とするなど、モデルが取り違えるため）。
+public enum HourHint {
+    public static func from(_ text: String) -> Int? {
+        guard let m = text.firstMatch(of: #/([0-9]{1,2})時(?!間)/#), let n = Int(m.1), (0...24).contains(n) else { return nil }
+        return n == 24 ? 0 : n
     }
 }
 
@@ -191,6 +199,7 @@ public enum AddTrigger {
         let hasSchedule = ["予定", "スケジュール"].contains(where: t.contains)
         if hasSchedule && addWords.contains(where: t.contains) { return true }
         if ["消して", "削除", "キャンセル", "取り消", "変更", "ずらして", "動かして", "変えて"].contains(where: t.contains) { return false }
+        if ["楽しみ", "だな", "だね", "でした", "だった"].contains(where: t.contains) { return false }   // 感想や過去の話
         if t.hasSuffix("？") || t.hasSuffix("?") || questionWords.contains(where: t.contains) || hasSchedule { return false }
         let hasDate = dateWords.contains(where: t.contains) || t.firstMatch(of: #/\d{1,2}月\d{1,2}日|\d{1,2}日/#) != nil
         let hasClock = t.firstMatch(of: #/\d{1,2}時/#) != nil || ["午前", "午後", "正午"].contains(where: t.contains)
@@ -259,6 +268,7 @@ public final class EventAddFlow: @unchecked Sendable {
         let said = ScheduleRouter.normalize(text)
         DateHint.apply(to: &raw, text: said)
         raw.minute = MinuteHint.from(said)
+        if let h = HourHint.from(said) { raw.hour = h }
         switch EventDraftBuilder.build(raw, now: now, calendar: calendar) {
         case .failure(.notAdd): return nil
         case .failure(let f): return Self.explain(f, strong: strong)

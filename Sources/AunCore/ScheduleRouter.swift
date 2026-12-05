@@ -70,11 +70,11 @@ public struct ScheduleRouter: Sendable {
         var t = text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "　", with: "")
         let kan = ["〇": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
         // 「二十5日」のように、漢数字と算用数字が混ざった形（音声認識）を先に直す
-        t = t.replacing(#/([二三]?)十([0-9])(?=[月日])/#) { m in
+        t = t.replacing(#/([二三]?)十([0-9])(?=[月日時])/#) { m in
             let tens = m.1.isEmpty ? 1 : (m.1 == "二" ? 2 : 3)
             return String(tens * 10 + (Int(m.2) ?? 0))
         }
-        let re = #/[〇一二三四五六七八九十]+(?=[月日])/#
+        let re = #/[〇一二三四五六七八九十]+(?=[月日時])/#
         t = t.replacing(re) { m in
             let s = String(m.output)
             if s == "十" { return "10" }
