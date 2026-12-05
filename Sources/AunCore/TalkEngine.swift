@@ -26,13 +26,14 @@ public final class TalkEngine: @unchecked Sendable {
     /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
     public private(set) lazy var addFlow = EventAddFlow(extractor: OllamaEventExtractor(model: llm.model), sink: schedule)
     public let useAizuchi: Bool
-    public private(set) var state = State.idle { didSet { onState?(state) } }
+    public private(set) var state = State.idle { didSet { AunLog.write("state: \(oldValue) → \(state)"); onState?(state) } }
 
     private let mic = MicCapture()
     private let timer = TurnTimer()
     private var recognizer: StreamingRecognizer?
     private var history: [ChatMessage] = []
     private var respondTask: Task<Void, Never>?
+    private var routeTask: Task<Void, Never>?
     private var aizuchi: [VoicevoxClient.Result] = []
     private let lock = NSLock()
     private var played: [String] = []
@@ -96,6 +97,7 @@ public final class TalkEngine: @unchecked Sendable {
         do { text = try await rec.finish() } catch { onAssistantText?("認識に失敗しました: \(error)", false); state = .idle; return }
         timer.mark("stt_final")
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        AunLog.write("認識: \(said)")
         onUserText?(said)
         if said.isEmpty { player.stop(); state = .idle; return }
         respond(to: said)
@@ -136,12 +138,14 @@ public final class TalkEngine: @unchecked Sendable {
                 if let preset { routed = preset }
                 else if let added = await self.addFlow.handle(text, onWorking: { sourceCont.yield("[通常]確認しますね。") }) { routed = added }
                 else { routed = await self.router.answer(to: text, source: self.schedule) }
+                AunLog.write("route: \(routed.map { "答え「\($0)」" } ?? "LLM")")
                 if let r = routed { sourceCont.yield(r); sourceCont.finish(); return }
                 do {
                     for try await d in self.llm.stream(messages: messages, maxTokens: 220) { sourceCont.yield(d) }
                     sourceCont.finish()
                 } catch { sourceCont.finish(throwing: error) }
             }
+            self.routeTask = router
             sourceCont.onTermination = { _ in router.cancel() }
             let producer = Task {
                 var chunker = Chunker()
@@ -210,6 +214,7 @@ public final class TalkEngine: @unchecked Sendable {
 
     public func interrupt() {
         addFlow.cancelPending()        // 復唱を最後まで聞いていないかもしれないので、確認待ちは取り消す
+        routeTask?.cancel()
         respondTask?.cancel()
         let t0 = ContinuousClock.now
         player.stop()

@@ -201,6 +201,24 @@ private final class Clock: @unchecked Sendable { var t = now }
         #expect(sink.saved.isEmpty)
     }
 
+    @Test func interruptDuringExtractionLeavesNothingPending() async {
+        // 抜き出しの最中（数秒）に割り込まれたら、あとで復唱ができても、確認待ちを残さない（聞かれていない復唱に「はい」で書き込まない）
+        final class Box: @unchecked Sendable { var flow: EventAddFlow? }
+        struct Cancelling: EventExtracting {
+            let box: Box; let result: RawEvent
+            func extract(_ text: String) async throws -> RawEvent { box.flow?.cancelPending(); return result }
+        }
+        let sink = FakeSink()
+        let box = Box()
+        let flow = EventAddFlow(extractor: Cancelling(box: box, result: good), sink: sink, calendar: tokyo, clock: { now })
+        box.flow = flow
+        let r = await flow.handle("来週火曜15時に歯医者")
+        #expect(r == "")                                  // 何も言わない
+        #expect(!flow.hasPending)
+        #expect(await flow.handle("はい") == nil)
+        #expect(sink.saved.isEmpty)
+    }
+
     @Test func interruptCancelsPending() async {
         let (f, sink, _) = make(good)
         _ = await f.handle("来週火曜15時に歯医者")
