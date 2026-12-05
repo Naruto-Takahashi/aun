@@ -172,7 +172,7 @@ if !args.contains("--demo") {
             exit(1)
         }
         reminders.start()
-        if args.contains("--peek-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(8)); await MainActor.run { presence.previewPeek() } } }
+        if args.contains("--peek-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(12)); await MainActor.run { presence.previewPeek() } } }
         if args.contains("--motion-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(6)); await MainActor.run { presence.preview() } } }   // 登場・退場の動きの確認用
         if let a = opt("--announce") { try? await Task.sleep(for: .seconds(1)); engine.announce("[通常]" + a) }   // 声かけの確認用: 起動時に 1 度だけ言う
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")

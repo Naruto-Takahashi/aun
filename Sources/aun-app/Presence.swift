@@ -7,14 +7,14 @@ import AunCore
 final class PetPresence: NSObject {
     private let window: PetWindow
     private let view: CharacterView
-    /// 動きの数値は、ここに集める（見ながら調整するため）。
+    /// 動きの数値は、ここに集める（見ながら調整するため）。時間は「動きの速さ」を掛ける前の秒。
     enum Tune {
-        static let enterSpring = (zeta: 0.72, omega: 12.0)     // 行き過ぎが約 3%（小さく戻る）
-        static let enterLean = 0.11                            // 入るときの前傾（rad）
-        static let landAt = 0.34, landDepth = 0.05             // 着地の沈み込み
-        static let bow = 0.75, bowDepth = 0.05                  // 会釈
-        static let anticipate = 0.18, anticipateDist = 14.0, anticipateLean = 0.05
-        static let exitTime = 0.42, exitLean = 0.10            // 出ていくときの前傾
+        static let stepLength = 0.30        // 1 歩の長さ（キャラの横幅に対する割合）
+        static let stepTime = 0.40          // 1 歩にかける時間
+        static let hop = 0.028              // 歩くときの弾み（キャラの高さに対する割合）
+        static let rock = 0.04              // 歩くときの左右の揺れ（rad）
+        static let lean = 0.05              // 進む向きへの前傾（rad）
+        static let bow = 0.75, bowDepth = 0.05
     }
 
     var enabled = false
@@ -22,6 +22,7 @@ final class PetPresence: NSObject {
     var peekEnabled = true { didSet { if peekEnabled { schedulePeek() } else { peekTimer?.invalidate(); peekTimer = nil } } }
     private var peekTimer: Timer?
     private var isPeeking = false
+    private var isExiting = false
     /// 動きの速さ（1 が基準の速さ、小さいほどゆっくり）。
     var speed = 0.6
     private(set) var isShown = true
@@ -89,6 +90,178 @@ final class PetPresence: NSObject {
     /// 起動時に、最初から隠れておく。
     func startHidden() { isShown = false; window.orderOut(nil); schedulePeek(first: true) }
 
+    // MARK: 動きの部品
+
+    /// 1 コマ: ウィンドウの位置（左下）、足元を支点にした傾きと伸び縮み、透明度。
+    struct Frame {
+        var x: Double, y: Double
+        var rot = 0.0, sx = 1.0, sy = 1.0, alpha = 1.0
+    }
+    /// 一続きの動きの 1 区間。`at(u)`: u は 0〜1 の進み具合。`start`: 区間の始まりに 1 度だけ呼ぶ（表情や身振り）。
+    struct Phase {
+        let duration: Double
+        var start: (() -> Void)?
+        let at: (Double) -> Frame
+        init(_ duration: Double, start: (() -> Void)? = nil, at: @escaping (Double) -> Frame) { self.duration = duration; self.start = start; self.at = at }
+    }
+
+    private func easeOut(_ q: Double) -> Double { let c = min(max(q, 0), 1); return 1 - pow(1 - c, 3) }
+    private func easeIn(_ q: Double) -> Double { let c = min(max(q, 0), 1); return c * c * c }
+    private func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
+
+    private var charW: Double { Double(window.charFrame.width) }
+    private var charH: Double { Double(window.charFrame.height) }
+    private var padX: Double { Double(window.padX) }
+    private var screenFrame: NSRect { (window.screen ?? NSScreen.main)?.frame ?? .zero }
+
+    /// 歩く（ぴょこぴょこ進む）: 弾みと、左右の揺れと、進む向きへの前傾と、着地の沈み込み。
+    /// 歩数は、距離から決める。最後の一歩で、ちょうど着く。
+    private func gait(from x0: Double, to x1: Double, y0: Double, y1: Double? = nil, steps: Int? = nil) -> Phase {
+        let dist = abs(x1 - x0)
+        let n = steps ?? max(2, Int((dist / (Tune.stepLength * charW)).rounded()))
+        let dir = x1 >= x0 ? 1.0 : -1.0
+        let hop = Tune.hop * charH
+        let yEnd = y1 ?? y0
+        return Phase(Double(n) * Tune.stepTime) { u in
+            let p = 0.6 * u + 0.4 * (u * u * (3 - 2 * u))            // 出だしと止まり際だけ、少しゆっくり
+            let sf = p * Double(n), phase = sf - floor(sf)
+            let moving = u < 1
+            let land = exp(-phase * 9)                               // 着地の直後ほど、沈む
+            let lift = moving ? sin(.pi * phase) : 0
+            return Frame(x: x0 + (x1 - x0) * p, y: y0 + (yEnd - y0) * p + hop * lift,
+                         rot: moving ? Tune.rock * sin(.pi * sf) - dir * Tune.lean * sin(.pi * u) : 0,
+                         sx: 1 + (moving && sf >= 1 ? 0.02 * land : 0),
+                         sy: 1 + (moving ? 0.018 * lift - (sf >= 1 ? 0.04 * land : 0) : 0))
+        }
+    }
+
+    /// 着いたあとの、沈み込みの余韻。
+    private func landing(x: Double, y: Double, depth: Double = 0.04, start: (() -> Void)? = nil) -> Phase {
+        Phase(0.6, start: start) { u in
+            let d = exp(-4.5 * u * 0.6 * 3) * cos(9 * u * 0.6 * 1.6)
+            return Frame(x: x, y: y, sx: 1 + depth * 0.5 * d, sy: 1 - depth * d)
+        }
+    }
+
+    private func hold(_ d: Double, x: Double, y: Double, rot: Double = 0, sway: Double = 0, start: (() -> Void)? = nil) -> Phase {
+        Phase(d, start: start) { u in Frame(x: x + sway * sin(u * 4), y: y, rot: rot + 0.008 * sin(u * 5)) }
+    }
+
+    /// 区間を順に流す。終わったら `done`。
+    private func play(_ phases: [Phase], done: @escaping () -> Void) {
+        var idx = -1, lastX = window.frame.origin.x, lastRaw = 0.0
+        let total = phases.reduce(0) { $0 + $1.duration }
+        run { [self] raw in
+            let t = raw * speed
+            let dt = raw - lastRaw; lastRaw = raw
+            var acc = 0.0, i = phases.count - 1
+            for (k, ph) in phases.enumerated() { if t < acc + ph.duration { i = k; break }; acc += ph.duration }
+            while idx < i { idx += 1; phases[idx].start?() }
+            let ph = phases[i]
+            let f = ph.at(min(1, max(0, (t - acc) / ph.duration)))
+            window.setFrameOrigin(NSPoint(x: f.x, y: f.y))
+            window.alphaValue = CGFloat(f.alpha)
+            if dt > 0 { view.driveHair(vx: (f.x - lastX) / dt, dt: dt) }
+            lastX = f.x
+            view.setPose(rot: CGFloat(f.rot), sx: CGFloat(f.sx), sy: CGFloat(f.sy))
+            if t >= total { done(); return false }
+            return true
+        }
+    }
+
+    /// 隠れた状態に戻す。
+    private func finishHidden() {
+        isShown = false; isExiting = false; isPeeking = false
+        window.orderOut(nil)
+        window.alphaValue = 1; view.setPose(); view.settleHair(); view.set(emotion: .neutral)
+        window.setFrameOrigin(home)
+    }
+
+    private var side: CGFloat {             // 近いほうの画面の端（+1: 右、-1: 左）
+        window.frame.midX > screenFrame.midX ? 1 : -1
+    }
+    private func offX(_ s: CGFloat) -> Double {
+        Double(s > 0 ? screenFrame.maxX + 4 : screenFrame.minX - window.frame.width - 4)
+    }
+    /// 体が `visible`（0〜1）だけ見える、端での位置。
+    private func peekX(_ s: CGFloat, visible: Double) -> Double {
+        s > 0 ? Double(screenFrame.maxX) - padX - visible * charW
+              : Double(screenFrame.minX) + visible * charW - padX - charW
+    }
+    private var belowY: Double { Double(home.y) - charH * 1.05 }     // 画面の下に隠れる高さ
+
+    private func prepare(x: Double, y: Double) {
+        isShown = true
+        window.alphaValue = 1
+        window.setFrameOrigin(NSPoint(x: x, y: y))
+        window.orderFrontRegardless()
+    }
+
+    // MARK: 登場
+
+    private var enterCount = 0
+    private func enter() {
+        cancelDismiss()
+        let s = side, hx = Double(home.x), hy = Double(home.y)
+        let cx = Double(window.frame.origin.x), cy = Double(window.frame.origin.y)
+        let wasShown = isShown
+        isExiting = false; isPeeking = false
+        let greet = { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.4) }       // 着いたら、にこっと片手を挙げる
+        let finish = { [self] in
+            if shouldRestoreEmotion() { view.set(emotion: .neutral) }
+            window.setFrameOrigin(home); view.setPose(); view.settleHair()
+        }
+        if wasShown {                                       // 覗いている途中、または引っ込む途中で呼ばれた: そこから歩いて来る
+            var g = gait(from: cx, to: hx, y0: cy, y1: hy)
+            g.start = { [self] in view.set(emotion: .happy) }
+            play([g, landing(x: hx, y: hy, start: greet)], done: finish)
+            return
+        }
+        enterCount += 1
+        let style = Int.random(in: 0..<100)
+        if style < 55 {                                     // 歩いて入ってくる
+            prepare(x: offX(s), y: hy)
+            view.set(emotion: .happy)
+            play([gait(from: offX(s), to: hx, y0: hy), landing(x: hx, y: hy, start: greet)], done: finish)
+        } else if style < 80 {                              // 下から、ひょこっと上がってくる（ドックの陰から）
+            prepare(x: hx, y: belowY)
+            view.set(emotion: .happy)
+            play([Phase(0.9, start: { [self] in view.hairSwing(0.05) }) { u in
+                      let e = 1 - pow(1 - u, 3) + 0.045 * sin(.pi * u) * (1 - u)          // 行き過ぎて、戻る
+                      return Frame(x: hx, y: self.lerp(self.belowY, hy, e), sy: 1 + 0.045 * sin(.pi * min(1, u * 1.4)))
+                  }, landing(x: hx, y: hy, depth: 0.05, start: greet)], done: finish)
+        } else {                                            // 端から顔を出して、様子を見てから、歩いて入ってくる
+            let px = peekX(s, visible: 0.42)
+            prepare(x: offX(s), y: hy)
+            view.set(emotion: .neutral)
+            var g = gait(from: px, to: hx, y0: hy)
+            g.start = { [self] in view.glance(dx: 0, dy: 0); view.set(emotion: .happy) }
+            play([Phase(1.0) { u in Frame(x: self.lerp(self.offX(s), px, self.easeOut(u)), y: hy, rot: Double(s) * 0.12 * self.easeOut(u)) },
+                  hold(0.7, x: px, y: hy, rot: Double(s) * 0.12, start: { [self] in view.glance(dx: CGFloat(-s) * 9, dy: -1) }),
+                  g, landing(x: hx, y: hy, start: greet)], done: finish)
+        }
+    }
+
+    // MARK: 退場
+
+    private func exit() {
+        guard isShown, !isExiting else { return }
+        isExiting = true; isPeeking = false
+        home = window.frame.origin
+        let s = side, hx = Double(home.x), hy = Double(home.y)
+        let bow = Phase(Tune.bow, start: { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.25) }) { u in
+            Frame(x: hx, y: hy, sy: 1 - Tune.bowDepth * sin(.pi * u))                  // 片手を挙げて、会釈
+        }
+        if Int.random(in: 0..<100) < 70 {                   // 歩いて出ていく
+            play([bow, gait(from: hx, to: offX(s), y0: hy)], done: finishHidden)
+        } else {                                            // しゃがんで、下へ沈んでいく
+            let below = belowY
+            play([bow,
+                  Phase(0.3) { u in Frame(x: hx, y: hy, sy: 1 - 0.07 * self.easeOut(u)) },
+                  Phase(0.55) { u in Frame(x: hx, y: self.lerp(hy, below, self.easeIn(u)), sy: 0.93 + 0.12 * self.easeIn(u)) }], done: finishHidden)
+        }
+    }
+
     // MARK: 様子を見に来る
 
     /// 次の訪問の予約。隠れているとき、10〜25 分おきに、ふらっと来る（最初の 1 回は、見つけやすいよう早め）。
@@ -99,60 +272,76 @@ final class PetPresence: NSObject {
         peekTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if !self.isShown && self.canDismiss() { Double.random(in: 0...1) < 0.7 ? self.peek() : self.visit() }
+                if !self.isShown && self.canDismiss() { self.visitRandom() }
                 self.schedulePeek()
             }
         }
     }
 
-    /// ちらっと覗きに来る: 画面の端から、体を斜めにして顔を出し、中の様子を見回して、また引っ込む。
-    func peek() {
+    enum Visit: CaseIterable { case side, bottom, doubleTake, cross, full }
+
+    /// 訪問の種類を、重みをつけて選ぶ。
+    func visitRandom() {
+        let r = Int.random(in: 0..<100)
+        peek(r < 35 ? .side : r < 55 ? .bottom : r < 70 ? .doubleTake : r < 85 ? .cross : .full)
+    }
+
+    private var previewIndex = 0
+    /// 動きの確認用: 隠れてから、順番に、いろいろな訪問を見せる。
+    func previewPeek() {
+        cancelDismiss()
+        let v = Visit.allCases[previewIndex % Visit.allCases.count]; previewIndex += 1
+        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 2.4 / speed) { [self] in MainActor.assumeIsolated { peek(v) } } }
+        else { peek(v) }
+    }
+
+    func peek(_ v: Visit) {
         guard !isShown else { return }
-        let s = side
-        let f = (window.screen ?? NSScreen.main)?.frame ?? .zero
-        let charW = window.charFrame.width, pad = window.padX
-        let visible: CGFloat = 0.42                                  // 体の見える割合
-        let peekX = s > 0 ? f.maxX - pad - visible * charW : f.minX + visible * charW - pad - charW
-        let startX = offX(s), y = home.y
-        isShown = true; isExiting = false; isPeeking = true
-        window.alphaValue = 1
-        window.setFrameOrigin(NSPoint(x: startX, y: y))
-        window.orderFrontRegardless()
+        if v == .full { visit(); return }
+        let s = side, hx = Double(home.x), hy = Double(home.y)
+        isPeeking = true
         view.set(emotion: .neutral)
-        var did = Set<Int>()
-        var lastX = startX, lastRaw = 0.0
-        run { [self] raw in
-            let t = raw * speed
-            let dt = raw - lastRaw; lastRaw = raw
-            var x = peekX, rot = 0.0
-            func ease(_ q: Double) -> Double { let c = min(max(q, 0), 1); return 1 - pow(1 - c, 3) }
-            if t < 1.2 {                                            // そーっと入ってくる
-                let p = ease(t / 1.2)
-                x = startX + (peekX - startX) * p
-                rot = Double(s) * 0.12 * p
-            } else if t < 3.6 {                                     // 見回す（ゆっくり左右に少し揺れる）
-                let u = t - 1.2
-                x = peekX - Double(s) * 3 * sin(u * 1.3)
-                rot = Double(s) * (0.12 + 0.012 * sin(u * 1.7))
-                if t > 1.5 && did.insert(1).inserted { view.glance(dx: CGFloat(-s) * 9, dy: -1) }     // 中のほうを見る
-                if t > 2.3 && did.insert(2).inserted { view.glance(dx: CGFloat(s) * 4, dy: 1) }
-                if t > 3.0 && did.insert(3).inserted { view.glance(dx: 0, dy: 0); view.set(emotion: .shy) }   // 目が合って、はっとする
-            } else {                                                // 引っ込む
-                let q = min(1, (t - 3.6) / 0.9), e = q * q * q
-                x = peekX + (startX - peekX) * e
-                rot = Double(s) * (0.12 * (1 - q) - 0.03 * q)
-            }
-            window.setFrameOrigin(NSPoint(x: x, y: y))
-            if dt > 0 { view.driveHair(vx: (x - lastX) / dt, dt: dt) }
-            lastX = x
-            view.setPose(rot: CGFloat(rot))
-            if t >= 4.5 {
-                isShown = false; isPeeking = false
-                window.orderOut(nil); view.setPose(); view.settleHair(); view.set(emotion: .neutral)
-                window.setFrameOrigin(NSPoint(x: home.x, y: y))
-                return false
-            }
-            return true
+        let end = { [self] in finishHidden() }
+        let look = { [self] (dx: CGFloat, dy: CGFloat) -> () -> Void in { self.view.glance(dx: dx, dy: dy) } }
+        switch v {
+        case .side:                                          // 端から、体を斜めにして顔を出し、見回して、はっとして、引っ込む
+            let px = peekX(s, visible: 0.42), lean = Double(s) * 0.12
+            prepare(x: offX(s), y: hy)
+            play([Phase(1.2) { u in Frame(x: self.lerp(self.offX(s), px, self.easeOut(u)), y: hy, rot: lean * self.easeOut(u)) },
+                  hold(0.8, x: px, y: hy, rot: lean, sway: 2, start: look(CGFloat(-s) * 9, -1)),
+                  hold(0.8, x: px, y: hy, rot: lean, sway: 2, start: look(CGFloat(s) * 4, 1)),
+                  hold(0.8, x: px, y: hy, rot: lean, start: { [self] in view.glance(dx: 0, dy: 0); view.set(emotion: .shy) }),
+                  Phase(0.9) { u in Frame(x: self.lerp(px, self.offX(s), self.easeIn(u)), y: hy, rot: self.lerp(lean, -Double(s) * 0.03, u)) }], done: end)
+        case .bottom:                                        // 下から、頭だけ出して、きょろきょろして、ひっこむ
+            let py = Double(home.y) - charH * 0.66
+            prepare(x: hx, y: belowY)
+            play([Phase(0.9) { u in Frame(x: hx, y: self.lerp(self.belowY, py, self.easeOut(u)), sy: 1 + 0.02 * sin(.pi * u)) },
+                  hold(0.7, x: hx, y: py, start: look(-9, 0)),
+                  hold(0.7, x: hx, y: py, start: look(9, 0)),
+                  hold(0.6, x: hx, y: py, start: { [self] in self.view.glance(dx: 0, dy: 0); self.view.set(emotion: .happy) }),
+                  Phase(0.5) { u in Frame(x: hx, y: self.lerp(py, self.belowY, self.easeIn(u))) }], done: end)
+        case .doubleTake:                                    // ちらっと見て隠れ、もう一度、今度は大きく覗いて、手を挙げる
+            let p1 = peekX(s, visible: 0.22), p2 = peekX(s, visible: 0.5)
+            let l1 = Double(s) * 0.08, l2 = Double(s) * 0.12
+            prepare(x: offX(s), y: hy)
+            play([Phase(0.7) { u in Frame(x: self.lerp(self.offX(s), p1, self.easeOut(u)), y: hy, rot: l1 * self.easeOut(u)) },
+                  hold(0.4, x: p1, y: hy, rot: l1, start: look(CGFloat(-s) * 9, 0)),
+                  Phase(0.5) { u in Frame(x: self.lerp(p1, self.offX(s), self.easeIn(u)), y: hy, rot: l1 * (1 - u)) },
+                  hold(0.9, x: self.offX(s), y: hy),
+                  Phase(0.8) { u in Frame(x: self.lerp(self.offX(s), p2, self.easeOut(u)), y: hy, rot: l2 * self.easeOut(u)) },
+                  hold(1.5, x: p2, y: hy, rot: l2, start: { [self] in view.glance(dx: CGFloat(s) * 3, dy: 0); view.set(emotion: .happy); view.armGesture(.hand, hold: 1.2) }),
+                  Phase(0.9) { u in Frame(x: self.lerp(p2, self.offX(s), self.easeIn(u)), y: hy, rot: self.lerp(l2, -Double(s) * 0.03, u)) }], done: end)
+        case .cross:                                         // 通りすがり: 端から歩いてきて、途中で立ち止まって手を挙げ、反対の端へ歩いていく
+            let a = offX(s), b = offX(-s), mid = lerp(a, b, Double.random(in: 0.4...0.6))
+            var second = gait(from: mid, to: b, y0: hy)
+            second.start = { [self] in view.glance(dx: 0, dy: 0) }
+            prepare(x: a, y: hy)
+            view.set(emotion: .neutral)
+            play([gait(from: a, to: mid, y0: hy),
+                  landing(x: mid, y: hy),
+                  hold(1.6, x: mid, y: hy, start: { [self] in view.glance(dx: 0, dy: -1); view.set(emotion: .happy); view.armGesture(.hand, hold: 1.2) }),
+                  second], done: end)
+        case .full: break
         }
     }
 
@@ -160,116 +349,16 @@ final class PetPresence: NSObject {
     func visit() {
         guard !isShown else { return }
         enter()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0 / speed) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0 / speed) { [weak self] in
             MainActor.assumeIsolated { if let self, self.isShown, self.canDismiss(), self.enabled { self.exit() } }
         }
-    }
-
-
-    /// 動きの確認用: 隠れてから、覗きに来る。
-    func previewPeek() {
-        cancelDismiss()
-        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 / speed) { [self] in MainActor.assumeIsolated { peek() } } }
-        else { peek() }
     }
 
     /// 動きの確認用: 退場して、少ししてから登場する。
     func preview() {
         cancelDismiss()
-        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.9 / speed) { [self] in MainActor.assumeIsolated { enter() } } }
+        if isShown { exit(); DispatchQueue.main.asyncAfter(deadline: .now() + 4.0 / speed) { [self] in MainActor.assumeIsolated { enter() } } }
         else { enter() }
-    }
-
-    // MARK: 動き
-
-    private var isExiting = false
-    private var side: CGFloat {             // 近いほうの画面の端（+1: 右、-1: 左）
-        let f = (window.screen ?? NSScreen.main)?.frame ?? .zero
-        return window.frame.midX > f.midX ? 1 : -1
-    }
-    private func offX(_ s: CGFloat) -> CGFloat {
-        let f = (window.screen ?? NSScreen.main)?.frame ?? .zero
-        return s > 0 ? f.maxX + 4 : f.minX - window.frame.width - 4
-    }
-
-    private func enter() {
-        let s = side
-        let fromX = isShown ? window.frame.origin.x : offX(s)
-        isExiting = false; isShown = true; isPeeking = false
-        let toX = home.x, y = home.y
-        let span = abs(fromX - toX)
-        view.set(emotion: .happy)                       // にこっと来る
-        window.alphaValue = isShown && fromX == window.frame.origin.x ? window.alphaValue : 0
-        window.setFrameOrigin(NSPoint(x: fromX, y: y))
-        window.orderFrontRegardless()
-        let (z, w0) = Tune.enterSpring
-        let wd = w0 * (1 - z * z).squareRoot()
-        var restored = false, waved = false
-        var lastX = window.frame.origin.x, lastRaw = 0.0
-        run { [self] raw in
-            let t = raw * speed
-            let dt = raw - lastRaw; lastRaw = raw
-            let p = 1 - exp(-z * w0 * t) * (cos(wd * t) + z * w0 / wd * sin(wd * t))      // 減衰バネ
-            let nx = fromX + (toX - fromX) * p
-            window.setFrameOrigin(NSPoint(x: nx, y: y))
-            if dt > 0 { view.driveHair(vx: (nx - lastX) / dt, dt: dt) }
-            lastX = nx
-            window.alphaValue = min(1, t / 0.15)
-            let lean = Tune.enterLean * (1 - p) * min(1, span / 300)
-            var sy = 1.0, sx = 1.0
-            let u = (t - Tune.landAt) / 0.45
-            if u > 0 && u < 1 { let d = exp(-4 * u) * sin(2 * .pi * 1.2 * u); sy = 1 - Tune.landDepth * d; sx = 1 + Tune.landDepth * 0.5 * d }
-            view.setPose(rot: CGFloat(Double(s) * lean), sx: CGFloat(sx), sy: CGFloat(sy))
-            if t > Tune.landAt && !waved { waved = true; view.armGesture(.hand, hold: 1.4) }      // 着いたら、片手を挙げる
-            if t > 0.9 && !restored { restored = true; if shouldRestoreEmotion() { view.set(emotion: .neutral) } }
-            if t >= 1.0 { window.setFrameOrigin(NSPoint(x: toX, y: y)); window.alphaValue = 1; view.setPose(); view.settleHair(); return false }
-            return true
-        }
-    }
-
-    private func exit() {
-        guard isShown, !isExiting else { return }
-        isExiting = true
-        home = window.frame.origin
-        let s = side, y = home.y, x0 = home.x
-        let back = x0 - s * Tune.anticipateDist
-        let end = offX(s)
-        view.set(emotion: .happy)                       // 片手を挙げて、会釈して
-        view.armGesture(.hand, hold: 1.4)
-        let tAnt = Tune.bow, tOut = Tune.bow + Tune.anticipate
-        let total = tOut + Tune.exitTime
-        var lastX = x0, lastRaw = 0.0
-        run { [self] raw in
-            let t = raw * speed
-            let dt = raw - lastRaw; lastRaw = raw
-            var x = x0, rot = 0.0, sy = 1.0, alpha = 1.0
-            if t < Tune.bow {
-                sy = 1 - Tune.bowDepth * sin(.pi * t / Tune.bow)
-            } else if t < tOut {
-                let q = (t - tAnt) / Tune.anticipate, e = 1 - (1 - q) * (1 - q)
-                x = x0 - Double(s) * Tune.anticipateDist * e
-                rot = Double(s) * Tune.anticipateLean * e                        // ためる: 行く向きと逆へ少し傾く
-            } else {
-                let q = min(1, (t - tOut) / Tune.exitTime), e = q * q * q
-                x = back + (end - back) * e
-                rot = Double(s) * (Tune.anticipateLean * (1 - q) - Tune.exitLean * q)   // 行く向きへ傾いて加速
-                alpha = 1 - max(0, (q - 0.55) / 0.45)
-            }
-            window.setFrameOrigin(NSPoint(x: x, y: y))
-            if dt > 0 { view.driveHair(vx: (x - lastX) / dt, dt: dt) }
-            lastX = x
-            window.alphaValue = CGFloat(alpha)
-            view.setPose(rot: CGFloat(rot), sx: 1, sy: CGFloat(sy))
-            if t >= total {
-                isShown = false; isExiting = false
-                window.orderOut(nil)
-                window.alphaValue = 1; view.setPose(); view.settleHair(); view.set(emotion: .neutral)
-                window.setFrameOrigin(NSPoint(x: x0, y: y))
-                return false
-            }
-            return true
-        }
-        _ = back
     }
 
     // MARK: 毎フレームの駆動
