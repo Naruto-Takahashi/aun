@@ -212,22 +212,9 @@ final class CharacterView: NSView {
         CATransaction.commit()
     }
 
-    // 腕: 肩を支点に、体とは別の周期（5.3 秒）で、ごくわずかに振れる。体より遅れて動く「余韻」になる。
-    // 垂らした腕（基本）は肩が上、上げた腕（手のひら・手の甲・指さし）は肩が下にあるので、支点を分ける。
+    // 腕は、肩で体に重なっている絵なので、動かさない（回したり、拡縮したりすると、肩のつなぎ目が不自然に見える）。
+    // 髪だけ、頭を支点に、ゆっくり揺らす。
     private func swayArms() {
-        for (name, l) in layers where name.hasPrefix("!左腕/") || name.hasPrefix("!右腕/") {
-            let basic = name.hasSuffix("*基本")
-            setAnchor(l, y: basic ? 0.93 : 0.1)
-            guard basic else { continue }
-            let sign = name.hasPrefix("!左腕/") ? 1.0 : -1.0
-            let a = CABasicAnimation(keyPath: "transform.rotation.z")
-            a.fromValue = -sign * 0.006; a.toValue = sign * 0.010           // 約 -0.3° 〜 +0.6°
-            a.duration = 5.3; a.autoreverses = true; a.repeatCount = .infinity
-            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            a.beginTime = CACurrentMediaTime() + 0.4
-            a.fillMode = .backwards
-            l.add(a, forKey: "armSway")
-        }
         // 髪: 頭のあたりを支点にする（動きに遅れてなびく）
         if let h = layers["!後髪"] { setAnchor(h, y: 0.88) }
         swayHairIdle()
@@ -274,12 +261,10 @@ final class CharacterView: NSView {
         let k = frame.height / 720
         for (name, l) in layers where (name.hasPrefix("!左腕/") || name.hasPrefix("!右腕/")) && !l.isHidden {
             let left = name.hasPrefix("!左腕/")
-            // 出現: 肩のほうから、少し縮んだ状態から戻る（バネ）
-            let pop = CASpringAnimation(keyPath: "transform.scale")
-            pop.fromValue = pose == .basic ? 1.04 : 0.9; pop.toValue = 1
-            pop.damping = 9; pop.stiffness = 220; pop.mass = 1
-            pop.duration = pop.settlingDuration
-            l.add(pop, forKey: "pop")
+            // 切り替えは、肩を動かさず、ごく短いフェードで、つなぎ目を目立たなくする
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.0; fade.toValue = 1.0; fade.duration = 0.12
+            l.add(fade, forKey: "fade")
             if wave && !name.hasSuffix("*基本") {
                 // 腕の絵は 1 枚で、肩（袖のつけ根）が体に重なっている。回すと、肩で切れて見えるので、回さない。
                 // 手を振る代わりに、上げた手を、小さく上下に弾ませる。
