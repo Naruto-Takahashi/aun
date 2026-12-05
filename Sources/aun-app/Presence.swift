@@ -147,23 +147,6 @@ final class PetPresence: NSObject {
         }
     }
 
-    /// 跳ぶ前の、身を沈める溜め（歩きの着地の沈みから、続けて深くなる）。
-    private func crouch(x: Double, y: Double, dur: Double = 0.3, lean: Double = 0, afterWalk: Bool = true) -> Phase {
-        Phase(dur) { u in
-            let e = self.easeOut(u)
-            let sy0 = afterWalk ? 0.96 : 1.0, sx0 = afterWalk ? 1.02 : 1.0
-            return Frame(x: x, y: y, rot: lean * e, sx: sx0 + (1.05 - sx0) * e, sy: sy0 + (0.89 - sy0) * e)
-        }
-    }
-    /// 溜めから跳ぶ: 踏み切りで伸び、弧を描き、着地の直前から沈む（`landDepth` が 0 なら、そのまま飛び出す）。
-    private func leap(from x0: Double, to x1: Double, y: Double, arc: Double, dur: Double, lean: Double, landDepth: Double, start: (() -> Void)? = nil) -> Phase {
-        Phase(dur, start: start) { u in
-            let k = self.easeOut(min(1, u * 4)), c = pow(u, 12)
-            return Frame(x: self.lerp(x0, x1, u), y: y + arc * 4 * u * (1 - u), rot: lean * sin(.pi * u),
-                         sx: 1.05 - 0.05 * k + landDepth * 0.5 * c, sy: 0.89 + 0.17 * k - (0.06 + landDepth) * c)
-        }
-    }
-
     /// 着いたあとの、沈み込みの余韻。
     private func landing(x: Double, y: Double, depth: Double = 0.04, start: (() -> Void)? = nil) -> Phase {
         Phase(0.6, start: start) { u in
@@ -230,20 +213,18 @@ final class PetPresence: NSObject {
 
     /// 選べる動き。使わない動きは、保存しておく（人によっては、嫌な動きもあるので）。
     enum Motion: String, CaseIterable {
-        case enterWalk, enterPeekWalk, enterJump, enterPop
-        case exitWalk, exitJump, exitFade
+        case enterWalk, enterPeekWalk, enterPop
+        case exitWalk, exitFade
         case peekSide, peekBottom, peekDouble, peekCross, peekFull
-        static let enters: [Motion] = [.enterWalk, .enterPeekWalk, .enterJump, .enterPop]
-        static let exits: [Motion] = [.exitWalk, .exitJump, .exitFade]
+        static let enters: [Motion] = [.enterWalk, .enterPeekWalk, .enterPop]
+        static let exits: [Motion] = [.exitWalk, .exitFade]
         static let peeks: [Motion] = [.peekSide, .peekBottom, .peekDouble, .peekCross, .peekFull]
         var label: String {
             switch self {
             case .enterWalk: EnterStyle.walk.label
             case .enterPeekWalk: EnterStyle.peekWalk.label
-            case .enterJump: EnterStyle.jump.label
             case .enterPop: EnterStyle.pop.label
             case .exitWalk: ExitStyle.walk.label
-            case .exitJump: ExitStyle.jump.label
             case .exitFade: ExitStyle.fade.label
             case .peekSide: "端から覗く"
             case .peekBottom: "下から覗く"
@@ -275,12 +256,12 @@ final class PetPresence: NSObject {
         let finish = { [self] in previewBusy = false; scheduleDismiss(after: 3) }
         let wait = { [self] (_ work: @escaping () -> Void) in after(1.0, work) }
         switch m {
-        case .enterWalk, .enterPeekWalk, .enterJump, .enterPop:
-            let st: EnterStyle = m == .enterWalk ? .walk : m == .enterPeekWalk ? .peekWalk : m == .enterJump ? .jump : .pop
+        case .enterWalk, .enterPeekWalk, .enterPop:
+            let st: EnterStyle = m == .enterWalk ? .walk : m == .enterPeekWalk ? .peekWalk : .pop
             let go = { [self] in enter(style: st); motionDone = finish }
             if isShown { exit(style: .walk); motionDone = { wait(go) } } else { go() }
-        case .exitWalk, .exitJump, .exitFade:
-            let st: ExitStyle = m == .exitWalk ? .walk : m == .exitJump ? .jump : .fade
+        case .exitWalk, .exitFade:
+            let st: ExitStyle = m == .exitWalk ? .walk : .fade
             let go = { [self] in exit(style: st); motionDone = finish }
             if isShown { go() } else { enter(style: .walk); motionDone = { wait(go) } }
         case .peekSide, .peekBottom, .peekDouble, .peekCross, .peekFull:
@@ -296,12 +277,12 @@ final class PetPresence: NSObject {
     // MARK: 登場
 
     enum EnterStyle: CaseIterable {
-        case walk, peekWalk, jump, pop
-        var label: String { switch self { case .walk: "歩いて入ってくる"; case .peekWalk: "覗いてから歩いて入ってくる"; case .jump: "ぴょんと跳び込む"; case .pop: "ぽんっと現れる" } }
+        case walk, peekWalk, pop
+        var label: String { switch self { case .walk: "歩いて入ってくる"; case .peekWalk: "覗いてから歩いて入ってくる"; case .pop: "ぽんっと現れる" } }
     }
     enum ExitStyle: CaseIterable {
-        case walk, jump, fade
-        var label: String { switch self { case .walk: "会釈して歩いて出ていく"; case .jump: "溜めてから跳んで出ていく"; case .fade: "会釈してふわっと薄れる" } }
+        case walk, fade
+        var label: String { switch self { case .walk: "会釈して歩いて出ていく"; case .fade: "会釈してふわっと薄れる" } }
     }
 
     /// 動きが終わったときに 1 度だけ呼ぶ（全部の動きを見るときの、つなぎ）。
@@ -327,22 +308,12 @@ final class PetPresence: NSObject {
             return
         }
         let r = Int.random(in: 0..<100)
-        let style = forced ?? choose([(.enterWalk, 35, EnterStyle.walk), (.enterPeekWalk, 20, .peekWalk), (.enterJump, 25, .jump), (.enterPop, 20, .pop)]) ?? .walk
+        let style = forced ?? choose([(.enterWalk, 50, EnterStyle.walk), (.enterPeekWalk, 25, .peekWalk), (.enterPop, 25, .pop)]) ?? .walk
         switch style {
         case .walk:                                         // 歩いて入ってくる
             prepare(x: offX(s), y: hy)
             view.set(emotion: .happy)
             play([gait(from: offX(s), to: hx, y0: hy), landing(x: hx, y: hy, start: greet)], done: finish)
-        case .jump:                                         // 端から歩いてきて、手前で身を沈め、ぴょんと跳んで着地する
-            let sx0 = offX(s), a = hx + Double(s) * 1.3 * charW
-            let from = abs(sx0 - hx) > abs(a - hx) ? a : sx0
-            let hop = leap(from: from, to: hx, y: hy, arc: 0.22 * charH, dur: 0.55, lean: Double(s) * 0.06, landDepth: 0.07, start: { [self] in view.hairSwing(0.04) })
-            prepare(x: sx0, y: hy)
-            view.set(emotion: .happy)
-            var ph: [Phase] = []
-            if from != sx0 { ph.append(gait(from: sx0, to: from, y0: hy)) }
-            ph += [crouch(x: from, y: hy, lean: Double(s) * -0.03, afterWalk: from != sx0), hop, landing(x: hx, y: hy, depth: 0.07, start: greet)]
-            play(ph, done: finish)
         case .pop:                                          // その場に、ぽんっと現れる（縮んだ姿から、伸びて、落ち着く）
             prepare(x: hx, y: hy)
             view.set(emotion: .happy)
@@ -372,20 +343,11 @@ final class PetPresence: NSObject {
         let bow = Phase(Tune.bow, start: { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.25) }) { u in
             Frame(x: hx, y: hy, sy: 1 - Tune.bowDepth * sin(.pi * u))                  // 片手を挙げて、会釈
         }
-        let style = forced ?? choose([(.exitWalk, 50, ExitStyle.walk), (.exitJump, 30, .jump), (.exitFade, 20, .fade)]) ?? .walk
+        let style = forced ?? choose([(.exitWalk, 60, ExitStyle.walk), (.exitFade, 40, .fade)]) ?? .walk
         let done = { [self] in finishHidden(); notifyDone() }
         switch style {
         case .walk:                                         // 歩いて出ていく
             play([bow, gait(from: hx, to: offX(s), y0: hy)], done: done)
-        case .jump:                                         // 端の近くまで歩き、身を沈めて溜め、ぴょんと跳んで出ていく
-            let out = offX(s), a = out - Double(s) * 1.4 * charW
-            let walk = (a - hx) * Double(s) > 0.3 * charW
-            let from = walk ? a : hx
-            var ph = [bow]
-            if walk { ph.append(gait(from: hx, to: a, y0: hy)) }
-            ph += [crouch(x: from, y: hy, dur: 0.35, lean: Double(s) * -0.04, afterWalk: walk),
-                   leap(from: from, to: out, y: hy, arc: 0.22 * charH, dur: 0.6, lean: Double(s) * 0.06, landDepth: 0)]
-            play(ph, done: done)
         case .fade:                                         // 会釈して、少し浮かびながら、ふわっと薄れる
             play([bow,
                   Phase(0.9) { u in
@@ -505,8 +467,6 @@ final class PetPresence: NSObject {
             steps.append(("退場「\(ex.label)」", { [self] next in
                 after(1.2) { [self] in exit(style: ex); motionDone = next } }))
         }
-        steps.append(("退場「\(ExitStyle.jump.label)」", { [self] next in
-            enter(style: .walk); motionDone = { [self] in after(1.2) { [self] in exit(style: .jump); motionDone = next } } }))
         for v in [Visit.side, .bottom, .doubleTake, .cross] {
             let name: String = switch v { case .side: "端から覗く"; case .bottom: "下から覗く"; case .doubleTake: "二度見して、覗く"; case .cross: "通りすがる"; case .full: "" }
             steps.append(("覗き「\(name)」", { [self] next in peek(v); motionDone = next }))
