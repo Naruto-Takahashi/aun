@@ -88,7 +88,7 @@ if args.contains("--demo") {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 let start = player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { _ in cont.resume() })
                 DispatchQueue.main.async { view.queueSpeech(start: start, moras: r.moras, emotion: emotion) }
-                DispatchQueue.main.async { bubble.add(text, after: max(0, (start - ContinuousClock.now).seconds), near: window) }
+                DispatchQueue.main.async { bubble.add(text, emotion: emotion, after: max(0, (start - ContinuousClock.now).seconds), near: window) }
             }
             try? await Task.sleep(for: .milliseconds(700))
         }
@@ -113,7 +113,7 @@ if !args.contains("--demo") {
     engine.onEmotion = { e in print("  （表情: \(e.rawValue)）") }
     engine.onSpeech = { start, moras, e, text in ui {
         view.queueSpeech(start: start, moras: moras, emotion: e)
-        bubble.add(text, after: max(0, (start - ContinuousClock.now).seconds), near: window)   // 声が鳴り始めるときに、その文を足す
+        bubble.add(text, emotion: e, after: max(0, (start - ContinuousClock.now).seconds), near: window)   // 声が鳴り始めるときに、その文を足す
     } }
     engine.onAssistantText = { text, interrupted in print("WhiteCUL: \(text.isEmpty ? "（応答なし）" : text)\(interrupted ? " …（割り込み）" : "")") }
     engine.onTiming = { print("  ⏱ \($0)") }
