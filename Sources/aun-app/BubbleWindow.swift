@@ -20,7 +20,9 @@ struct BubbleStyle {
 /// 四隅のうち右下だけを尖らせた角丸の箱。尖らせた角が、キャラへの吹き口になる。
 final class BubbleBox: NSView {
     var style = BubbleStyle.of(.neutral) { didSet { needsDisplay = true } }
-    private let radius: CGFloat = 18, lineWidth: CGFloat = 2
+    var scale: CGFloat = 1 { didSet { needsDisplay = true } }
+    private var radius: CGFloat { 18 * scale }
+    private var lineWidth: CGFloat { max(1.5, 2 * scale) }
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), k = radius
@@ -44,7 +46,11 @@ final class BubbleBox: NSView {
 final class BubbleWindow: NSPanel {
     private let label = NSTextField(wrappingLabelWithString: "")
     private let box = BubbleBox()
-    private let maxWidth: CGFloat = 360
+    /// キャラの大きさに合わせた倍率（大きさ 100% で 1）。文字・余白・角を、まとめて拡大・縮小する。
+    var scale: CGFloat = 1 { didSet { box.scale = scale; applyFont() } }
+    var fontSize: CGFloat = 15 { didSet { applyFont() } }
+    private var maxWidth: CGFloat { 360 * scale }
+    private func applyFont() { label.font = .systemFont(ofSize: fontSize * scale, weight: .medium) }
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -55,7 +61,6 @@ final class BubbleWindow: NSPanel {
 
         label.font = .systemFont(ofSize: 15, weight: .medium)
         label.textColor = NSColor(calibratedWhite: 0.13, alpha: 1)
-        label.preferredMaxLayoutWidth = maxWidth - 28
         label.isSelectable = false
         box.addSubview(label)
         contentView = box
@@ -66,11 +71,13 @@ final class BubbleWindow: NSPanel {
         guard !text.isEmpty else { orderOut(nil); return }
         label.stringValue = text
         box.style = BubbleStyle.of(emotion)
-        let size = label.sizeThatFits(NSSize(width: maxWidth - 28, height: .greatestFiniteMagnitude))
-        let w = min(maxWidth, size.width + 28), h = size.height + 24
-        label.frame = NSRect(x: 14, y: 12, width: w - 28, height: size.height)
+        let px = 14 * scale, py = 12 * scale
+        label.preferredMaxLayoutWidth = maxWidth - 2 * px
+        let size = label.sizeThatFits(NSSize(width: maxWidth - 2 * px, height: .greatestFiniteMagnitude))
+        let w = min(maxWidth, size.width + 2 * px), h = size.height + 2 * py
+        label.frame = NSRect(x: px, y: py, width: w - 2 * px, height: size.height)
         let a = anchor.frame
-        setFrame(NSRect(x: a.minX - w + 40, y: a.maxY - h - 120, width: w, height: h), display: true)
+        setFrame(NSRect(x: a.minX - w + 40 * scale, y: a.maxY - h - 120 * scale, width: w, height: h), display: true)
         orderFrontRegardless()
     }
 
@@ -81,6 +88,11 @@ final class BubbleWindow: NSPanel {
 @MainActor
 final class BubbleController {
     private let window = BubbleWindow()
+    /// 吹き出しを出すか（オフなら、声だけ）。
+    var enabled = true { didSet { if !enabled { window.hide() } } }
+    var fontSize: CGFloat { get { window.fontSize } set { window.fontSize = newValue } }
+    /// キャラの高さ（720 で等倍）に合わせて、吹き出しも拡大・縮小する。
+    func follow(characterHeight h: CGFloat) { window.scale = h / 720 }
     private var text = ""
     private var gen = 0          // 古い予約を無効にするための世代
 
@@ -93,7 +105,9 @@ final class BubbleController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
             MainActor.assumeIsolated {
                 guard g == gen else { return }
-                text += sentence; window.show(text, emotion: emotion, near: anchor)
+                text += sentence
+                guard enabled else { return }
+                window.show(text, emotion: emotion, near: anchor)
             }
         }
     }

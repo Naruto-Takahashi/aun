@@ -42,7 +42,7 @@ guard let assets = findAssets() else {
     print("assets/whitecul が見つかりません。scripts/psd_export.py で PSD を書き出してください。")
     exit(1)
 }
-let height = CGFloat(Double(opt("--height") ?? "") ?? 720)
+let height = CGFloat(Double(opt("--height") ?? "") ?? Prefs.height ?? 720)
 let view = try CharacterView(assetsDir: assets, height: height)
 
 if let out = opt("--snapshot") {
@@ -64,7 +64,7 @@ window.orderFrontRegardless()
 view.startIdle()
 
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
-let bubble = MainActor.assumeIsolated { BubbleController() }
+let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.fontSize = CGFloat(Prefs.bubbleFont); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
 
 if args.contains("--demo") {
     let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
@@ -103,7 +103,7 @@ if args.contains("--demo") {
 if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
     let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"),
-                            calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"])
+                            calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)
         if st == .responding { bubble.begin() }
@@ -120,7 +120,10 @@ if !args.contains("--demo") {
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
-    let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? 10)
+    let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
+    // 右クリックで、大きさ・吹き出し・リマインド・書き込み先を変えるメニュー
+    let settingsMenu = MainActor.assumeIsolated { SettingsMenu(view: view, bubble: bubble, engine: engine, reminders: reminders) }
+    view.onContextMenu = { e in MainActor.assumeIsolated { settingsMenu.show(with: e, in: view) } }
     // どのアプリを使っていても、ホットキーで話し始め／送信／割り込み（既定 ⌃⇧Space。--hotkey ctrl+cmd+j などで変えられる）
     let hotSpec = opt("--hotkey") ?? ProcessInfo.processInfo.environment["AUN_HOTKEY"] ?? "ctrl+shift+space"
     if let parsed = GlobalHotKey.parse(hotSpec) {
