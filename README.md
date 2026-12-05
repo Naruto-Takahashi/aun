@@ -26,7 +26,9 @@
 
 `scripts/bundle.sh --install` で `~/Applications/aun.app` を作れる（立ち絵はアプリの中にコピーされる）。マイクの許可は、ターミナルではなく aun.app に付く。VOICEVOX Core も `aun.app` に同梱される（`models/voicevox_core/` がある場合。約 177MB）。事前に Ollama だけ起動しておく。
 
-初回は、ターミナル（.app の場合は aun）にマイクの許可を求められる。
+「今日の予定は？」「明日何ある？」「次の予定まであと何分？」には、macOS のカレンダー（EventKit。iCloud や Google などを追加してあるもの）を読んで、LLM を通さずに答える（読み取り専用）。
+
+初回は、ターミナル（.app の場合は aun）にマイクとカレンダーの許可を求められる。
 
 ## キャラ素材
 
