@@ -49,7 +49,7 @@ aun の開発の進め方です。個人で進めるプロジェクトなので�
 - タイトルはコミットと同じ形式にする。squash merge で、そのまま `main` のコミットになる。
 - 本文に、何を・なぜ変えたかと、確認した方法を書く。
 - Issue の完了条件をすべて満たすときだけ、本文の末尾に `Closes #番号` と 1 行書く。一部だけのときは `Refs #番号` にする。
-- 検査が通ってから merge する。検査は `swift build && swift test`（Swift Testing）。確認するときは、出力を絞らず、**終了コード**で成否を見る。
+- 検査が通ってから merge する。検査は `swift build && swift test`（Swift Testing）。Xcode 本体がない環境（Command Line Tools のみ）では、`swift test` が間欠的に「TestingMacros の plugin が見つからない」で失敗することがある（コードに変更がなくても起きる）。その場合は、成功するまで再実行する。確認するときは、出力を絞らず、**終了コード**で成否を見る。
 
 ## 文書
 
