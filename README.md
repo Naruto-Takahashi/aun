@@ -13,6 +13,14 @@
 - Apple Silicon の Mac
 - macOS 26 以降
 
+## 試す（声で話しかけて、声で返ってくる試作）
+
+1. Ollama を起動し、`ollama pull qwen3:4b-instruct-2507-q4_K_M` を済ませる。
+2. VOICEVOX Core（[利用規約](https://voicevox.hiroshiba.jp/term/)に同意のうえ）を `models/voicevox_core/` に、公式の wheel を `models/` に置く（ダウンローダーの手順は [ADR-0004](docs/adr/0004-tts-voicevox-core.md) と [docs/bench](docs/bench/)）。
+3. `scripts/talk.sh` を実行する。Enter で話し始め、もう一度 Enter で送信。応答中の Enter は割り込み。`q` で終了。
+
+初回は、ターミナルにマイクの許可を求められる。
+
 ## キャラ素材
 
 キャラの立ち絵はこのリポジトリに含まない（[ADR-0003](docs/adr/0003-assets-not-in-repo.md)）。
