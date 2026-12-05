@@ -38,7 +38,7 @@ final class CharacterView: NSView {
     private(set) var look = Look()
     private var mouthOverride: MouthShape?
     private var blinkTimer: Timer?
-    private var speech: (start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora])?
+    private var segments: [(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora])] = []
     private var link: CADisplayLink?
     /// 音声の出力遅延ぶん、口を遅らせる（秒）。
     var lipSyncDelay = 0.04
@@ -143,9 +143,9 @@ final class CharacterView: NSView {
 
     // MARK: 口パク
 
-    /// 発話の再生開始時刻（音が出始める時刻）とモーラを渡す。終わるまで口を動かす。
-    func startSpeech(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora]) {
-        speech = (start, moras)
+    /// チャンクの再生開始の予定時刻とモーラを渡す。積まれた順に、終わるまで口を動かす。
+    func queueSpeech(start: ContinuousClock.Instant, moras: [SynthesizedSpeech.Mora]) {
+        segments.append((start, moras))
         if link == nil {
             let l = displayLink(target: self, selector: #selector(tick(_:)))
             l.add(to: .main, forMode: .common)
@@ -154,17 +154,31 @@ final class CharacterView: NSView {
     }
 
     func stopSpeech() {
-        speech = nil
+        segments.removeAll()
         link?.invalidate(); link = nil
         set(mouth: nil)
     }
 
     @objc private func tick(_ l: CADisplayLink) {
-        guard let sp = speech else { stopSpeech(); return }
-        let t = (ContinuousClock.now - sp.start).seconds - lipSyncDelay
-        if t > LipSync.duration(of: sp.moras) + 0.15 { stopSpeech(); return }
-        let shape = LipSync.shape(at: t, moras: sp.moras)
+        let now = ContinuousClock.now
+        // 終わったチャンクを捨てる
+        segments.removeAll { (now - $0.start).seconds - lipSyncDelay > LipSync.duration(of: $0.moras) + 0.15 }
+        guard let cur = segments.first(where: { now >= $0.start }) else {
+            if segments.isEmpty { stopSpeech() } else { set(mouth: nil) }
+            return
+        }
+        let t = (now - cur.start).seconds - lipSyncDelay
+        let shape = LipSync.shape(at: t, moras: cur.moras)
         set(mouth: shape == .closed ? nil : shape)
+    }
+
+    /// 話しかけられている間の見た目（目を見開いて、聞いている）。
+    func setListening(_ on: Bool) {
+        if on {
+            var l = Look(); l.eyes = .open(white: "白目見開き", pupil: "基本"); l.brow = "上がり眉"
+            look = l
+        } else { look = Self.look(for: .neutral) }
+        apply()
     }
 
     // MARK: 入力（クリックで話す、ドラッグで移動）

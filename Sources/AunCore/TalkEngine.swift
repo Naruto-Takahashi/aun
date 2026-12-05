@@ -1,0 +1,202 @@
+import AVFoundation
+import Foundation
+
+/// 声で話しかけて、声で返る 1 回ごとのやり取りの本体。画面（aun-app）にも、端末（aun-talk）にも使う。
+/// 状態遷移は設計書の第 5 節: idle → listening → responding → idle、応答中の割り込みは listening へ。
+public final class TalkEngine: @unchecked Sendable {
+    public enum State: Sendable { case idle, listening, responding }
+
+    // 画面側への通知（呼ばれるスレッドは決まっていないので、画面側で main に移す）
+    public var onState: (@Sendable (State) -> Void)?
+    public var onUserText: (@Sendable (String) -> Void)?
+    public var onEmotion: (@Sendable (Emotion) -> Void)?
+    /// チャンクの音が出始める予定の時刻とモーラ（口パク用）。
+    public var onSpeech: (@Sendable (ContinuousClock.Instant, [SynthesizedSpeech.Mora]) -> Void)?
+    public var onAssistantText: (@Sendable (String, _ interrupted: Bool) -> Void)?
+    public var onTiming: (@Sendable (String) -> Void)?
+    public var onInterrupt: (@Sendable () -> Void)?
+
+    public let llm: OllamaChat
+    public let tts = VoicevoxClient()
+    public let player = AudioPlayer()
+    public let useAizuchi: Bool
+    public private(set) var state = State.idle { didSet { onState?(state) } }
+
+    private let mic = MicCapture()
+    private let timer = TurnTimer()
+    private var recognizer: StreamingRecognizer?
+    private var history: [ChatMessage] = []
+    private var respondTask: Task<Void, Never>?
+    private var aizuchi: [VoicevoxClient.Result] = []
+    private let lock = NSLock()
+    private var played: [String] = []
+    private var emotion = Emotion.neutral
+
+    public init(model: String, useAizuchi: Bool = true) {
+        llm = OllamaChat(model: model)
+        self.useAizuchi = useAizuchi
+    }
+
+    public func setup() async throws {
+        guard await tts.isUp() else {
+            throw NSError(domain: "aun", code: 10, userInfo: [NSLocalizedDescriptionKey: "TTS サーバーが起動していません。scripts/tts_server.sh を実行してください。"])
+        }
+        try await StreamingRecognizer.prepareModel()
+        await llm.warmUp()
+        if useAizuchi {
+            for t in ["うん、", "はい、", "えっと、"] { if let r = try? await tts.synthesize(t) { aizuchi.append(r) } }
+        }
+        try player.start()
+    }
+
+    public func authorizeMic() async -> Bool { await MicCapture.authorize() }
+
+    /// クリックやキー 1 つで、状態に応じて動く（idle: 話し始める / listening: 送る / responding: 割り込んで話し始める）。
+    public func toggle() async {
+        switch state {
+        case .idle: await listenStart()
+        case .listening: await listenStop()
+        case .responding:
+            interrupt()
+            await listenStart()
+        }
+    }
+
+    // MARK: 録音
+
+    public func listenStart() async {
+        state = .listening
+        timer.reset()
+        do {
+            let rec = try await StreamingRecognizer.begin()
+            recognizer = rec
+            try mic.start(outputFormat: rec.inputFormat) { rec.feed($0) }
+        } catch {
+            onAssistantText?("録音を始められませんでした: \(error)", false); state = .idle
+        }
+    }
+
+    /// 録音を終えて、応答を始める。`buffers` はファイル入力のとき、マイクの代わりに渡す。
+    public func listenStop(feeding buffers: [AVAudioPCMBuffer]? = nil) async {
+        guard let rec = recognizer else { return }
+        if let buffers { for b in buffers { rec.feed(b) } } else { mic.stop() }
+        timer.mark("keyup")
+        recognizer = nil
+        if useAizuchi, let a = aizuchi.randomElement() {
+            timer.mark("aizuchi")
+            player.enqueue(samples: a.samples, sampleRate: a.sampleRate, finished: { [timer] _ in timer.mark("aizuchi_end") })
+        }
+        let text: String
+        do { text = try await rec.finish() } catch { onAssistantText?("認識に失敗しました: \(error)", false); state = .idle; return }
+        timer.mark("stt_final")
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        onUserText?(said)
+        if said.isEmpty { player.stop(); state = .idle; return }
+        respond(to: said)
+    }
+
+    /// ファイル入力の動作確認用。
+    public func listenOnceFromFile(_ url: URL) async throws {
+        await listenStart()
+        guard let rec = recognizer else { return }
+        mic.stop()
+        let buffers = try convertFile(url, to: rec.inputFormat)
+        await listenStop(feeding: buffers)
+        await respondTask?.value
+    }
+
+    // MARK: 応答
+
+    private func respond(to text: String) {
+        state = .responding
+        history.append(ChatMessage(role: "user", content: text))
+        lock.withLock { played = [] }
+        emotion = .neutral
+        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt())] + history
+        respondTask = Task { [weak self] in
+            guard let self else { return }
+            let (chunks, chunkCont) = AsyncStream<String>.makeStream()
+            let producer = Task {
+                var chunker = Chunker()
+                var head = ""            // 先頭の感情タグ（[嬉しい] など）を取り除くために、決まるまでためる
+                var decided = false
+                func feed(_ s: String) {
+                    for c in chunker.push(s) { self.timer.mark("first_chunk"); chunkCont.yield(c) }
+                }
+                do {
+                    for try await d in self.llm.stream(messages: messages, maxTokens: 220) {
+                        self.timer.mark("llm_first_token")
+                        if decided { feed(d); continue }
+                        head += d
+                        let trimmed = head.drop(while: { $0 == " " || $0 == "\n" })
+                        if trimmed.isEmpty { continue }
+                        if trimmed.first != "[" { decided = true; feed(String(trimmed)); continue }
+                        if let close = trimmed.firstIndex(of: "]") {
+                            let parsed = Emotion.parseLeadingTag(String(trimmed[...close]))
+                            if let e = parsed.emotion { self.emotion = e; self.onEmotion?(e) }
+                            decided = true
+                            feed(String(trimmed[trimmed.index(after: close)...]).trimmingCharacters(in: .whitespaces))
+                        } else if trimmed.count > 8 {   // タグではなかった
+                            decided = true; feed(String(trimmed))
+                        }
+                    }
+                    if !decided, !head.isEmpty { feed(head) }
+                    if let rest = chunker.flush() { self.timer.mark("first_chunk"); chunkCont.yield(rest) }
+                } catch {}
+                chunkCont.finish()
+            }
+            for await chunk in chunks {
+                if Task.isCancelled { break }
+                guard let r = try? await self.tts.synthesize(chunk, style: self.emotion.voiceStyle) else { continue }
+                self.timer.mark("tts_first_ready")
+                if Task.isCancelled { break }
+                let start = self.player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { [weak self] still in
+                    guard let self, still else { return }
+                    self.lock.withLock { self.played.append(chunk) }
+                })
+                self.timer.mark("play_start")
+                self.onSpeech?(start, r.moras)
+            }
+            producer.cancel()
+            if Task.isCancelled { return }
+            while self.player.pendingChunks > 0 { try? await Task.sleep(for: .milliseconds(30)) }
+            self.finishTurn(interrupted: false)
+        }
+    }
+
+    private func finishTurn(interrupted: Bool) {
+        let said = lock.withLock { played.joined() }
+        if !said.isEmpty { history.append(ChatMessage(role: "assistant", content: said)) }
+        onAssistantText?(said, interrupted)
+        if !interrupted { onTiming?(timingSummary()) }
+        state = .idle
+    }
+
+    public func interrupt() {
+        respondTask?.cancel()
+        let t0 = ContinuousClock.now
+        player.stop()
+        onInterrupt?()
+        finishTurn(interrupted: true)
+        onTiming?("割り込み→再生停止 \(String(format: "%.0fms", (ContinuousClock.now - t0).milliseconds))")
+    }
+
+    private func timingSummary() -> String {
+        func b(_ a: String, _ c: String) -> String { timer.between(a, c) }
+        let ready = timer.since("tts_first_ready")
+        let audible = ready.map { String(format: "%.0fms", max($0, timer.since("aizuchi_end") ?? 0)) } ?? "-"
+        return "離す→相槌 \(b("keyup", "aizuchi")) / 認識確定 \(b("keyup", "stt_final")) / LLM 最初の文字 \(b("stt_final", "llm_first_token")) / 1 チャンク目 \(b("stt_final", "first_chunk")) / 合成済み \(b("keyup", "tts_first_ready")) / 離す→本応答の再生開始 \(audible)"
+    }
+}
+
+/// 1 回のやり取りの時刻の記録（スレッドをまたぐので、ロックで守る）。
+final class TurnTimer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var timeline = Timeline()
+    func mark(_ name: String) { lock.withLock { if timeline.marks.contains(where: { $0.name == name }) == false { timeline.mark(name) } } }
+    func reset() { lock.withLock { timeline = Timeline() } }
+    func since(_ name: String) -> Double? { lock.withLock { timeline.interval(from: "keyup", to: name)?.milliseconds } }
+    func between(_ a: String, _ b: String) -> String {
+        lock.withLock { timeline.interval(from: a, to: b).map { String(format: "%.0fms", $0.milliseconds) } ?? "-" }
+    }
+}
