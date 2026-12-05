@@ -280,11 +280,12 @@ final class CharacterView: NSView {
             pop.duration = pop.settlingDuration
             l.add(pop, forKey: "pop")
             if wave && !name.hasSuffix("*基本") {
-                let w = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-                let sign: CGFloat = left ? 1 : -1
-                w.values = [0, 0.16, -0.12, 0.15, -0.10, 0.10, 0].map { $0 * sign }
+                // 腕の絵は 1 枚で、肩（袖のつけ根）が体に重なっている。回すと、肩で切れて見えるので、回さない。
+                // 手を振る代わりに、上げた手を、小さく上下に弾ませる。
+                let w = CAKeyframeAnimation(keyPath: "transform.translation.y")
+                w.values = [0, 5, 0, 5, 0, 4, 0].map { $0 * k }
                 w.keyTimes = [0, 0.16, 0.34, 0.52, 0.7, 0.86, 1]
-                w.duration = 1.0
+                w.duration = 1.0; w.isAdditive = true
                 w.timingFunctions = (0..<6).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
                 l.add(w, forKey: "wave")
             }
