@@ -167,6 +167,7 @@ public final class EventAddFlow: @unchecked Sendable {
 
     private let lock = NSLock()
     private var pending: (draft: EventDraft, calendarName: String, at: Date)?
+    private var generation = 0            // 取り消しのたびに増やす。抜き出しの最中に取り消されたかを見分ける
 
     public init(extractor: EventExtracting, sink: EventSink, calendar: Calendar = .current, expiry: TimeInterval = 60, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.extractor = extractor; self.sink = sink; self.calendar = calendar; self.expiry = expiry; self.clock = clock
@@ -178,7 +179,7 @@ public final class EventAddFlow: @unchecked Sendable {
     }
 
     /// 確認待ちを取り消す（復唱中の割り込みなど）。
-    public func cancelPending() { lock.withLock { pending = nil } }
+    public func cancelPending() { lock.withLock { pending = nil; generation += 1 } }
 
     private func take() -> (draft: EventDraft, calendarName: String)? {
         lock.withLock {
@@ -200,11 +201,14 @@ public final class EventAddFlow: @unchecked Sendable {
         }
         guard AddTrigger.shouldTry(text) else { return nil }
         let strong = ["予定", "スケジュール"].contains(where: text.contains)
+        let gen = lock.withLock { generation }
         onWorking()
+        AunLog.write("add: 抜き出し開始")
         var raw: RawEvent
         do { raw = try await extractor.extract(text) } catch {
             return strong ? "[困り]うまく聞き取れませんでした。もう一度、言ってください。" : nil
         }
+        AunLog.write("add: 抜き出し結果 \(raw)")
         raw.ampm = MeridiemHint.from(text)
         switch EventDraftBuilder.build(raw, now: now, calendar: calendar) {
         case .failure(.notAdd): return nil
@@ -213,12 +217,19 @@ public final class EventAddFlow: @unchecked Sendable {
             guard let name = sink.writableCalendarName() else {
                 return "[困り]書き込めるカレンダーが、見つかりません。カレンダーの許可と、設定を確認してください。"
             }
-            lock.withLock { pending = (draft, name, now) }
+            // 抜き出しの最中に割り込まれたなら、復唱は聞かれていない。確認待ちにしない
+            let kept = lock.withLock { () -> Bool in
+                guard generation == gen else { return false }
+                pending = (draft, name, now); return true
+            }
+            if !kept { AunLog.write("add: 抜き出しの最中に取り消された"); return "" }
+            AunLog.write("add: 確認待ち \(draft.title) \(draft.start)")
             return Readback.phrase(draft, calendarName: name, now: now, calendar: calendar)
         }
     }
 
     private func commit(_ draft: EventDraft, now: Date) async -> String {
+        AunLog.write("add: 書き込み開始")
         guard draft.start > now else { return "[困り]その時刻は、もう過ぎてしまいました。登録していません。" }
         if await sink.exists(title: draft.title, start: draft.start) { return "[通常]同じ予定が、もうあります。登録は、しませんでした。" }
         do {
