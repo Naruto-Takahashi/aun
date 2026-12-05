@@ -6,12 +6,6 @@ public protocol SpeechRecognizer: Sendable {
     func recognize(pcm: AsyncStream<[Float]>) async throws -> String
 }
 
-/// LLM。実装は aun-bench で比べて決める（#5）。
-public protocol LanguageModel: Sendable {
-    /// プロンプトからのストリーミング生成。Task のキャンセルで中止できること。
-    func generate(prompt: String) -> AsyncThrowingStream<String, Error>
-}
-
 /// 音声合成。実装は aun-bench で比べて決める（#6）。
 public protocol SpeechSynthesizer: Sendable {
     func synthesize(text: String) async throws -> SynthesizedSpeech

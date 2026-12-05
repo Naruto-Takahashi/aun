@@ -33,7 +33,7 @@ private struct Outcome { var found = false, title = false, date = false, time = 
 
 func benchAddEval(model: String, set: String, runs: Int) async throws {
     let cases = set == "heldout" ? addHeldOutCases : addTunedCases + addRound1Cases
-    let ex = OllamaEventExtractor(model: model)
+    let ex = LLMEventExtractor(model: model)
     _ = try? await ex.extract("こんにちは")       // ロードを除く
     print("== 予定の抜き出し \(set)（\(cases.count) 件 × \(runs) 回、\(model)）")
 

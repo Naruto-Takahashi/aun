@@ -1,13 +1,7 @@
 import Foundation
 
-public struct ChatMessage: Sendable {
-    public let role: String
-    public let content: String
-    public init(role: String, content: String) { self.role = role; self.content = content }
-}
-
 /// Ollama（localhost:11434）の /api/chat をストリームで使う会話用の LanguageModel。
-public final class OllamaChat: @unchecked Sendable {
+public final class OllamaChat: LanguageModel, @unchecked Sendable {
     public let model: String
     private let url = URL(string: "http://localhost:11434/api/chat")!
 
@@ -34,14 +28,8 @@ public final class OllamaChat: @unchecked Sendable {
         }
     }
 
-    public func collect(messages: [ChatMessage], maxTokens: Int = 200) async throws -> String {
-        var out = ""
-        for try await d in stream(messages: messages, maxTokens: maxTokens) { out += d }
-        return out
-    }
-
     /// Task のキャンセルで、接続ごと中止される。
-    public func stream(messages: [ChatMessage], maxTokens: Int = 200) -> AsyncThrowingStream<String, Error> {
+    public func stream(messages: [ChatMessage], maxTokens: Int) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { cont in
             let task = Task {
                 do {
@@ -71,5 +59,25 @@ public final class OllamaChat: @unchecked Sendable {
             }
             cont.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// スキーマに沿った JSON を、1 回で返す（温度 0）。
+    public func completeJSON(messages: [ChatMessage], schema: [String: Any], timeout: TimeInterval) async throws -> String {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "model": model, "stream": false, "think": false, "keep_alive": "30m",
+            "format": schema, "options": ["temperature": 0, "num_ctx": 4096],
+            "messages": messages.map { ["role": $0.role, "content": $0.content] },
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let m = j["message"] as? [String: Any], let content = m["content"] as? String else {
+            throw NSError(domain: "aun", code: 20, userInfo: [NSLocalizedDescriptionKey: "LLM の答えを読めません"])
+        }
+        return content
     }
 }

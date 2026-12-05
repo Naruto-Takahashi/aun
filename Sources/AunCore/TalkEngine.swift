@@ -16,7 +16,7 @@ public final class TalkEngine: @unchecked Sendable {
     public var onTiming: (@Sendable (String) -> Void)?
     public var onInterrupt: (@Sendable () -> Void)?
 
-    public let llm: OllamaChat
+    public let llm: any LanguageModel
     /// 声の合成。VOICEVOX Core が見つかれば C API 直結、なければ localhost の TTS サーバー（scripts/tts_server.sh）。
     public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     public let player = AudioPlayer()
@@ -24,7 +24,7 @@ public final class TalkEngine: @unchecked Sendable {
     public let schedule: EventKitSchedule
     private let router = ScheduleRouter()
     /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
-    public private(set) lazy var addFlow = EventAddFlow(extractor: OllamaEventExtractor(model: llm.model), sink: schedule)
+    public private(set) lazy var addFlow = EventAddFlow(extractor: LLMEventExtractor(llm: llm), sink: schedule)
     public let useAizuchi: Bool
     public private(set) var state = State.idle { didSet { AunLog.write("state: \(oldValue) → \(state)"); onState?(state) } }
 
