@@ -28,7 +28,7 @@ final class CharacterView: NSView {
     }
 
     static let mouthNames: [MouthShape: String] = [
-        .a: "えあー", .i: "あは", .u: "ちゅ", .e: "え", .o: "お",
+        .a: "え", .i: "あは", .u: "ちゅ", .e: "あは", .o: "お",
     ]
 
     private let canvas: CGSize
