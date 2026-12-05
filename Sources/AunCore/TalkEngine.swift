@@ -11,7 +11,7 @@ public final class TalkEngine: @unchecked Sendable {
     public var onUserText: (@Sendable (String) -> Void)?
     public var onEmotion: (@Sendable (Emotion) -> Void)?
     /// チャンクの音が出始める予定の時刻とモーラ（口パク用）。
-    public var onSpeech: (@Sendable (ContinuousClock.Instant, [SynthesizedSpeech.Mora]) -> Void)?
+    public var onSpeech: (@Sendable (ContinuousClock.Instant, [SynthesizedSpeech.Mora], Emotion) -> Void)?
     public var onAssistantText: (@Sendable (String, _ interrupted: Bool) -> Void)?
     public var onTiming: (@Sendable (String) -> Void)?
     public var onInterrupt: (@Sendable () -> Void)?
@@ -30,7 +30,6 @@ public final class TalkEngine: @unchecked Sendable {
     private var aizuchi: [VoicevoxClient.Result] = []
     private let lock = NSLock()
     private var played: [String] = []
-    private var emotion = Emotion.neutral
 
     public init(model: String, useAizuchi: Bool = true) {
         llm = OllamaChat(model: model)
@@ -111,43 +110,50 @@ public final class TalkEngine: @unchecked Sendable {
         state = .responding
         history.append(ChatMessage(role: "user", content: text))
         lock.withLock { played = [] }
-        emotion = .neutral
         let messages = [ChatMessage(role: "system", content: Persona.systemPrompt())] + history
         respondTask = Task { [weak self] in
             guard let self else { return }
-            let (chunks, chunkCont) = AsyncStream<String>.makeStream()
+            let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
             let producer = Task {
                 var chunker = Chunker()
-                var head = ""            // 先頭の感情タグ（[嬉しい] など）を取り除くために、決まるまでためる
-                var decided = false
+                var cur = Emotion.neutral
+                var tag: String?         // [ から ] までの間（感情タグ）。文のどこに来てもよい
+                var out = ""
+                func push(_ t: String) {
+                    for c in chunker.push(t) { self.timer.mark("first_chunk"); chunkCont.yield((c, cur)) }
+                }
                 func feed(_ s: String) {
-                    for c in chunker.push(s) { self.timer.mark("first_chunk"); chunkCont.yield(c) }
+                    for ch in s {
+                        if tag != nil {
+                            if ch == "]" {
+                                if let e = Emotion(rawValue: tag!) {
+                                    push(out); out = ""
+                                    if let r = chunker.flush() { self.timer.mark("first_chunk"); chunkCont.yield((r, cur)) }
+                                    cur = e
+                                } else { out += "[" + tag! + "]" }
+                                tag = nil
+                            } else {
+                                tag!.append(ch)
+                                if tag!.count > 8 { out += "[" + tag!; tag = nil }   // タグではなかった
+                            }
+                        } else if ch == "[" { tag = "" } else { out.append(ch) }
+                    }
+                    push(out); out = ""
                 }
                 do {
                     for try await d in self.llm.stream(messages: messages, maxTokens: 220) {
                         self.timer.mark("llm_first_token")
-                        if decided { feed(d); continue }
-                        head += d
-                        let trimmed = head.drop(while: { $0 == " " || $0 == "\n" })
-                        if trimmed.isEmpty { continue }
-                        if trimmed.first != "[" { decided = true; feed(String(trimmed)); continue }
-                        if let close = trimmed.firstIndex(of: "]") {
-                            let parsed = Emotion.parseLeadingTag(String(trimmed[...close]))
-                            if let e = parsed.emotion { self.emotion = e; self.onEmotion?(e) }
-                            decided = true
-                            feed(String(trimmed[trimmed.index(after: close)...]).trimmingCharacters(in: .whitespaces))
-                        } else if trimmed.count > 8 {   // タグではなかった
-                            decided = true; feed(String(trimmed))
-                        }
+                        feed(d)
                     }
-                    if !decided, !head.isEmpty { feed(head) }
-                    if let rest = chunker.flush() { self.timer.mark("first_chunk"); chunkCont.yield(rest) }
+                    if let t = tag { out += "[" + t; tag = nil; push(out); out = "" }
+                    if let rest = chunker.flush() { self.timer.mark("first_chunk"); chunkCont.yield((rest, cur)) }
                 } catch {}
                 chunkCont.finish()
             }
-            for await chunk in chunks {
+            var lastEmotion: Emotion?
+            for await (chunk, emotion) in chunks {
                 if Task.isCancelled { break }
-                guard let r = try? await self.tts.synthesize(chunk, style: self.emotion.voiceStyle) else { continue }
+                guard let r = try? await self.tts.synthesize(chunk, style: emotion.voiceStyle) else { continue }
                 self.timer.mark("tts_first_ready")
                 if Task.isCancelled { break }
                 let start = self.player.enqueue(samples: r.samples, sampleRate: r.sampleRate, finished: { [weak self] still in
@@ -155,7 +161,8 @@ public final class TalkEngine: @unchecked Sendable {
                     self.lock.withLock { self.played.append(chunk) }
                 })
                 self.timer.mark("play_start")
-                self.onSpeech?(start, r.moras)
+                if emotion != lastEmotion { lastEmotion = emotion; self.onEmotion?(emotion) }
+                self.onSpeech?(start, r.moras, emotion)
             }
             producer.cancel()
             if Task.isCancelled { return }
