@@ -32,7 +32,12 @@ final class SettingsMenu: NSObject {
         self.edge = edge; self.presence = presence; self.view = view; self.bubble = bubble; self.engine = engine; self.reminders = reminders
     }
 
-    func show(with event: NSEvent, in nsview: NSView) { NSMenu.popUpContextMenu(build(), with: event, for: nsview) }
+    func show(with event: NSEvent, in nsview: NSView) {
+        presence.cancelDismiss(); presence.menuOpen = true
+        NSMenu.popUpContextMenu(build(), with: event, for: nsview)        // 閉じるまで戻らない
+        presence.menuOpen = false
+        presence.scheduleDismiss(after: 4)
+    }
 
     private func build() -> NSMenu {
         let menu = NSMenu()

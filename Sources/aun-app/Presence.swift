@@ -53,10 +53,7 @@ final class PetPresence: NSObject {
     func scheduleDismiss(after seconds: Double) {
         cancelDismiss()
         guard enabled else { return }
-        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated {
-            guard let self, self.enabled, self.isShown, self.canDismiss() else { return }
-            self.exit()
-        } }
+        let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.tryDismiss() } }
         dismissWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
@@ -76,6 +73,18 @@ final class PetPresence: NSObject {
         // キャラの高さの 1.6 倍、または画面の下半分のうち、広いほう（端を狙いやすくする）
         let y0 = screen.minY
         return (screen, s, y0...(y0 + max(c.height * 1.6, screen.height / 2)))
+    }
+
+    /// カーソルがキャラの上にあるか（設定をいじっているときなど）。
+    var pointerIsOver: Bool { window.charFrame.insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) }
+    /// 右クリックのメニューを開いている間は、true（スライダーを動かしている間も、引っ込まない）。
+    var menuOpen = false
+
+    /// 引っ込んでよければ、引っ込む。カーソルが乗っている間や、メニューを開いている間は、引っ込まず、少ししてもう一度見る。
+    private func tryDismiss() {
+        guard enabled, isShown, !isExiting, canDismiss() else { return }
+        if pointerIsOver || menuOpen { scheduleDismiss(after: 1.5); return }
+        exit()
     }
 
     func cancelDismiss() { dismissWork?.cancel(); dismissWork = nil }
@@ -350,7 +359,7 @@ final class PetPresence: NSObject {
         guard !isShown else { return }
         enter()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.0 / speed) { [weak self] in
-            MainActor.assumeIsolated { if let self, self.isShown, self.canDismiss(), self.enabled { self.exit() } }
+            MainActor.assumeIsolated { self?.tryDismiss() }
         }
     }
 
