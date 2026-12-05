@@ -137,24 +137,30 @@ final class SettingsMenu: NSObject {
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
     private var motionPanel: NSPanel?
     /// 動きを選ぶ小さなウィンドウ。メニューと違って、キャラの動きについてこないので、動きを見ながら選べる。
-    @objc private func openMotionPanel() {
+    @objc func openMotionPanel() {
         if let p = motionPanel { place(p); p.orderFrontRegardless(); return }
-        let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 2
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 10, right: 0)
-        for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
+        // 配置は、枠を直に決める（行の高さが決まっているので、自動配置は使わない）
+        let groups = [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)]
+        let rowH: CGFloat = 24, headH: CGFloat = 24, gap: CGFloat = 6, pad: CGFloat = 10
+        let total = pad * 2 + groups.reduce(CGFloat(0)) { $0 + headH + CGFloat($1.1.count) * rowH + gap } - gap
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: total))
+        var y = total - pad
+        for (title, group) in groups {
+            y -= headH
             let h = NSTextField(labelWithString: title); h.font = .boldSystemFont(ofSize: 11); h.textColor = .secondaryLabelColor
-            let hv = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 22)); h.frame = NSRect(x: 14, y: 2, width: 200, height: 16); hv.addSubview(h)
-            stack.addArrangedSubview(hv)
+            h.frame = NSRect(x: 14, y: y + 4, width: 200, height: 16); content.addSubview(h)
             for m in group {
-                stack.addArrangedSubview(MotionRow(title: m.label, on: presence.isEnabled(m),
-                                                   toggle: { [presence] on in presence.setEnabled(m, on) },
-                                                   play: { [presence] in presence.preview(m) }))
+                y -= rowH
+                let row = MotionRow(title: m.label, on: presence.isEnabled(m),
+                                    toggle: { [presence] on in presence.setEnabled(m, on) },
+                                    play: { [presence] in presence.preview(m) })
+                row.frame.origin = NSPoint(x: 0, y: y); content.addSubview(row)
             }
+            y -= gap
         }
-        let size = stack.fittingSize
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: size.height), styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = NSPanel(contentRect: content.frame, styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "使う動き"; panel.isFloatingPanel = true; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
-        panel.contentView = stack
+        panel.contentView = content
         motionPanel = panel
         place(panel); panel.orderFrontRegardless()
     }
