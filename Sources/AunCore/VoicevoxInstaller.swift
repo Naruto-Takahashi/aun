@@ -26,6 +26,7 @@ public final class VoicevoxInstaller: @unchecked Sendable {
     }
 
     private let root: URL, downloader: URL?
+    private var downloadsDir: URL { root.deletingLastPathComponent().appendingPathComponent("downloads") }
     private var process: Process?
     private let lock = NSLock()
     private var cancelled = false
@@ -46,7 +47,7 @@ public final class VoicevoxInstaller: @unchecked Sendable {
     /// 取得する。`consent(規約の文面)` が true を返したときだけ、同意として進める。`progress` は、経過の 1 行。
     public func install(consent: @escaping @Sendable (String) async -> Bool, progress: @escaping @Sendable (String) -> Void) async throws {
         let fm = FileManager.default
-        try fm.createDirectory(at: AppPaths.downloads, withIntermediateDirectories: true)
+        try fm.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
         let exe: URL
         if let d = downloader { exe = d } else { exe = try await fetchDownloader(progress: progress) }
         let partial = root.deletingLastPathComponent().appendingPathComponent("voicevox_core.partial")
@@ -55,7 +56,8 @@ public final class VoicevoxInstaller: @unchecked Sendable {
 
         let args = ["--only", "c-api", "onnxruntime", "dict", "models", "--models-pattern", Self.modelFile,
                     "--c-api-version", Self.version, "--onnxruntime-version", Self.onnxruntimeVersion, "-o", partial.path]
-        try await run(exe, args: args, consent: consent, progress: progress)
+        do { try await run(exe, args: args, consent: consent, progress: progress) }
+        catch { try? fm.removeItem(at: partial); throw error }       // 途中のものは残さない
 
         let metas = Process(); metas.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         metas.arguments = ["-p", partial.appendingPathComponent("models/vvms/\(Self.modelFile)").path, "metas.json"]
@@ -70,7 +72,7 @@ public final class VoicevoxInstaller: @unchecked Sendable {
     }
 
     private func fetchDownloader(progress: @escaping @Sendable (String) -> Void) async throws -> URL {
-        let dest = AppPaths.downloads.appendingPathComponent("download-osx-arm64")
+        let dest = downloadsDir.appendingPathComponent("download-osx-arm64")
         progress("ダウンローダーを取得しています")
         let (tmp, _) = try await URLSession.shared.download(from: Self.downloaderURL)
         let data = try Data(contentsOf: tmp)

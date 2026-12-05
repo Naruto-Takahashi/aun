@@ -1,3 +1,4 @@
+import AunCore
 import Foundation
 
 let cmd = CommandLine.arguments.dropFirst().first ?? "help"
@@ -11,6 +12,11 @@ case "add-dry":
 case "add-eval":
     let a = Array(CommandLine.arguments.dropFirst(2))   // add-eval <tuned|heldout> [model] [回数]
     try await benchAddEval(model: a.count > 1 ? a[1] : "qwen3:8b", set: a.first ?? "tuned", runs: a.count > 2 ? Int(a[2]) ?? 3 : 3)
+case "voice-install-decline":      // 本物のダウンローダーで、規約の問いまで進み、同意せずに止める（何も入れない）
+    let inst = VoicevoxInstaller(root: FileManager.default.temporaryDirectory.appendingPathComponent("aun-vv-\(UUID().uuidString)/voicevox_core"))
+    do {
+        try await inst.install(consent: { t in print("規約の問いに到達（\(t.count) 文字）:\n\(t.prefix(200))…"); return false }, progress: { print("  \($0.prefix(100))") })
+    } catch { print("結果: \(error.localizedDescription)") }
 case "stt-sa": try await benchSpeechAnalyzer(files: Array(CommandLine.arguments.dropFirst(2)))
 case "llm-ollama": try await benchOllama(model: CommandLine.arguments.dropFirst(2).first ?? "qwen3:4b-instruct-2507-q4_K_M")
 case "struct-ollama":

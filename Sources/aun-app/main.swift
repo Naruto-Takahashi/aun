@@ -84,6 +84,7 @@ if let screen = NSScreen.main {
 window.orderFrontRegardless()
 view.startIdle()
 
+nonisolated(unsafe) var setupKeeper: AnyObject?
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
 let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
@@ -123,9 +124,35 @@ if args.contains("--demo") {
 /// 画面の操作は main アクターで行う（エンジンの通知は、どのスレッドからも来る）。
 @Sendable func ui(_ f: @escaping @MainActor @Sendable () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { f() } } }
 
-if !args.contains("--demo") {
+/// 声か LLM が足りなければ、キャラを出さずに、セットアップの画面を出す。
+let chosenModel = opt("--model") ?? Prefs.llmModel
+let voiceFound: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)? = {
+    let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var r: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)?
+    Task { r = await VoiceDiscovery.discover(); sem.signal() }; sem.wait(); return r
+}()
+let setupNeeded: Bool = {
+    if args.contains("--demo") { return false }
+    if args.contains("--setup") { return true }
+    if voiceFound == nil { return true }
+    let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var ok = false
+    Task { ok = await SetupStatus.check(model: chosenModel).ready; sem.signal() }; sem.wait(); return !ok
+}()
+
+if setupNeeded {
+    window.orderOut(nil)
+    MainActor.assumeIsolated {
+        let su = SetupWindow(model: chosenModel) {
+            // 用意できたので、起動し直す
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-n", Bundle.main.bundlePath]
+            try? p.run(); NSApp.terminate(nil)
+        }
+        nonisolated(unsafe) let keep = su; setupKeeper = keep
+        su.show()
+        if let out = opt("--setup-snapshot") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { su.snapshot(to: URL(fileURLWithPath: out)); exit(0) } }
+    }
+} else if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
-    let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"),
+    let engine = TalkEngine(model: chosenModel, tts: voiceFound!.backend, useAizuchi: !args.contains("--no-aizuchi"),
                             calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)

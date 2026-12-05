@@ -18,7 +18,7 @@ public final class TalkEngine: @unchecked Sendable {
 
     public let llm: any LanguageModel
     /// 声の合成。VOICEVOX Core が見つかれば C API 直結、なければ localhost の TTS サーバー（scripts/tts_server.sh）。
-    public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
+    public let tts: SpeechBackend
     public let player = AudioPlayer()
     /// 予定の読み出し（EventKit）。定型の依頼は Router が LLM を通さずに答える。
     public let schedule: EventKitSchedule
@@ -39,7 +39,8 @@ public final class TalkEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var played: [String] = []
 
-    public init(model: String, useAizuchi: Bool = true, calendar: String? = nil) {
+    public init(model: String, tts: SpeechBackend, useAizuchi: Bool = true, calendar: String? = nil) {
+        self.tts = tts
         schedule = EventKitSchedule(preferredCalendar: calendar)
         llm = OllamaChat(model: model)
         self.useAizuchi = useAizuchi

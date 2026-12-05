@@ -15,6 +15,8 @@ enum Prefs {
     static var peek: Bool { get { d.object(forKey: "peek") as? Bool ?? true } set { d.set(newValue, forKey: "peek") } }
     /// 使わない動き（動きの名前の集まり）。
     static var disabledMotions: Set<String> { get { Set(d.stringArray(forKey: "disabledMotions") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "disabledMotions") } }
+    /// 会話に使うモデル（セットアップで選んだもの。未設定なら、この Mac に合うもの）。
+    static var llmModel: String { get { d.string(forKey: "llmModel") ?? OllamaSetup.recommendedModel().name } set { d.set(newValue, forKey: "llmModel") } }
     static var calendar: String? { get { d.string(forKey: "calendar") } set { d.set(newValue, forKey: "calendar") } }
 }
 
