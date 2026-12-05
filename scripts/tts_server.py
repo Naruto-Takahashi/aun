@@ -40,6 +40,25 @@ class H(BaseHTTPRequestHandler):
         q = syn.create_audio_query(body["text"], style)
         q.speed_scale = body.get("speed", 1.1)  # VoxMate は 1.12 だった
         wav = syn.synthesis(q, style)
+        sp = q.speed_scale or 1.0
+        t = (q.pre_phoneme_length or 0) / sp   # 先頭の無音
+        moras = []
+        for p in q.accent_phrases:
+            for mo in p.moras:
+                d = ((mo.consonant_length or 0) + (mo.vowel_length or 0)) / sp
+                moras.append({"t": mo.text, "v": mo.vowel, "s": round(t, 3), "e": round(t + d, 3)})
+                t += d
+            pm = p.pause_mora
+            if pm:
+                t += ((pm["vowel_length"] if isinstance(pm, dict) else pm.vowel_length) or 0) / sp
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        style = body.get("style", DEFAULT_STYLE)
+        q = syn.create_audio_query(body["text"], style)
+        q.speed_scale = body.get("speed", 1.1)  # VoxMate は 1.12 だった
+        wav = syn.synthesis(q, style)
         t = 0.0
         moras = []
         for p in q.accent_phrases:
