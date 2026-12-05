@@ -311,3 +311,26 @@ private final class Clock: @unchecked Sendable { var t = now }
         #expect(CalendarChoice.pick([], preferred: nil, defaultID: "1") == nil)
     }
 }
+
+@Suite struct HintTests {
+    @Test func minuteFromWords() {
+        #expect(MinuteHint.from("8時15分に朝会") == 15)
+        #expect(MinuteHint.from("7時半に") == 30)
+        #expect(MinuteHint.from("11時に健康診断") == 0)
+    }
+    @Test func weekdayOverridesModel() {
+        var r = RawEvent(); r.dateKind = "weekday"; r.weekday = "月"; r.weekOffset = 0
+        DateHint.apply(to: &r, text: "来週の水曜の3時に打ち合わせ")
+        #expect(r.weekday == "水" && r.weekOffset == 1)
+        var r2 = RawEvent(); r2.dateKind = "absolute"
+        DateHint.apply(to: &r2, text: "12月20日の日曜に")
+        #expect(r2.dateKind == "absolute" && r2.month == 12 && r2.day == 20)
+        var r3 = RawEvent(); r3.dateKind = "offset"; r3.dayOffset = 1
+        DateHint.apply(to: &r3, text: "今日の20時に電話会議")
+        #expect(r3.dayOffset == 0)
+    }
+    @Test func numeralMixes() {
+        #expect(ScheduleRouter.normalize("二十 5日の午前") == "25日の午前")
+        #expect(AddTrigger.shouldTry("25日の午前11時に健康診断"))
+    }
+}
