@@ -72,20 +72,8 @@ final class SettingsMenu: NSObject {
         let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
         prev.target = self
         menu.addItem(prev)
-        let mo = NSMenuItem(title: "使う動き", action: nil, keyEquivalent: "")
-        let msub = NSMenu()
-        for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
-            let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); h.isEnabled = false; msub.addItem(h)
-            for m in group {
-                let it = NSMenuItem()
-                it.view = MotionRow(title: m.label, on: presence.isEnabled(m),
-                                    toggle: { [presence] on in presence.setEnabled(m, on) },
-                                    play: { [presence] in presence.preview(m) })
-                msub.addItem(it)
-            }
-            msub.addItem(.separator())
-        }
-        mo.submenu = msub; menu.addItem(mo)
+        let mo = NSMenuItem(title: "使う動き…", action: #selector(openMotionPanel), keyEquivalent: "")
+        mo.target = self; menu.addItem(mo)
         menu.addItem(.separator())
 
         let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
@@ -147,6 +135,36 @@ final class SettingsMenu: NSObject {
     @objc private func togglePeek() { presence.peekEnabled.toggle(); Prefs.peek = presence.peekEnabled }
     @objc private func previewPeek() { presence.previewPeek() }
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
+    private var motionPanel: NSPanel?
+    /// 動きを選ぶ小さなウィンドウ。メニューと違って、キャラの動きについてこないので、動きを見ながら選べる。
+    @objc private func openMotionPanel() {
+        if let p = motionPanel { place(p); p.orderFrontRegardless(); return }
+        let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 2
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 10, right: 0)
+        for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
+            let h = NSTextField(labelWithString: title); h.font = .boldSystemFont(ofSize: 11); h.textColor = .secondaryLabelColor
+            let hv = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 22)); h.frame = NSRect(x: 14, y: 2, width: 200, height: 16); hv.addSubview(h)
+            stack.addArrangedSubview(hv)
+            for m in group {
+                stack.addArrangedSubview(MotionRow(title: m.label, on: presence.isEnabled(m),
+                                                   toggle: { [presence] on in presence.setEnabled(m, on) },
+                                                   play: { [presence] in presence.preview(m) }))
+            }
+        }
+        let size = stack.fittingSize
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: size.height), styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "使う動き"; panel.isFloatingPanel = true; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
+        panel.contentView = stack
+        motionPanel = panel
+        place(panel); panel.orderFrontRegardless()
+    }
+    /// キャラのいる側と反対の端に置く（キャラに重ならない）。
+    private func place(_ p: NSPanel) {
+        let scr = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let onRight = presence.characterMidX > scr.midX
+        let x = onRight ? scr.minX + 40 : scr.maxX - p.frame.width - 40
+        p.setFrameOrigin(NSPoint(x: x, y: scr.midY - p.frame.height / 2))
+    }
     @objc private func previewMotion() { presence.preview() }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
     @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }

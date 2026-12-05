@@ -253,6 +253,7 @@ final class PetPresence: NSObject {
             }
         }
     }
+    var characterMidX: CGFloat { isShown ? window.frame.midX : home.x + window.frame.width / 2 }
     func isEnabled(_ m: Motion) -> Bool { !Prefs.disabledMotions.contains(m.rawValue) }
     func setEnabled(_ m: Motion, _ on: Bool) {
         var d = Prefs.disabledMotions
