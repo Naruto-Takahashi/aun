@@ -54,7 +54,7 @@ public enum EventDraftBuilder {
         case "weekday":
             guard let i = "日月火水木金土".firstIndex(of: Character(raw.weekday.isEmpty ? " " : String(raw.weekday.prefix(1)))) else { return .failure(.noDate) }
             spec = .weekday("日月火水木金土".distance(from: "日月火水木金土".startIndex, to: i) + 1, weeksAhead: max(0, raw.weekOffset))
-        case "absolute": spec = .absolute(month: raw.month, day: raw.day)
+        case "absolute": spec = raw.month == 0 && raw.day > 0 ? .dayOfMonth(raw.day) : .absolute(month: raw.month, day: raw.day)   // 月がない「25日」
         default: return .failure(.noDate)
         }
         let minute = raw.minute < 0 ? 0 : raw.minute          // モデルが分に -1 を返すことがある（「なし」の意味）
@@ -90,6 +90,29 @@ public enum MeridiemHint {
         let pm = ["午後", "夜", "晩", "夕方", "夕", "pm", "ごご"].contains(where: t.contains)
         let am = ["午前", "朝", "早朝", "明け方", "am", "ごぜん"].contains(where: t.contains)
         return pm == am ? "" : (pm ? "pm" : "am")      // どちらもない、または両方あるときは、決めない
+    }
+}
+
+/// 分は、発話の言葉から決める（モデルが時と同じ数を分に入れることがあるため）。
+public enum MinuteHint {
+    public static func from(_ text: String) -> Int {
+        if let m = text.firstMatch(of: #/時([0-9]{1,2})分/#), let n = Int(m.1), n < 60 { return n }
+        return text.contains("時半") ? 30 : 0
+    }
+}
+
+/// 日付は、発話の言葉から決める（モデルが今日を明日にしたり、来週の水曜を今週にしたりするため）。言葉に日付がなければ、モデルの答えのまま。
+public enum DateHint {
+    public static func apply(to raw: inout RawEvent, text: String) {
+        if let m = text.firstMatch(of: #/([0-9]{1,2})月([0-9]{1,2})日/#), let mo = Int(m.1), let d = Int(m.2) {
+            raw.dateKind = "absolute"; raw.month = mo; raw.day = d
+        } else if let m = text.firstMatch(of: #/([0-9]{1,2})日/#), let d = Int(m.1) {
+            raw.dateKind = "absolute"; raw.month = 0; raw.day = d
+        } else if let m = text.firstMatch(of: #/([月火水木金土日])曜/#), !text.contains("再来週") {
+            raw.dateKind = "weekday"; raw.weekday = String(m.1); raw.weekOffset = text.contains("来週") ? 1 : 0
+        } else if text.contains("明後日") { raw.dateKind = "offset"; raw.dayOffset = 2 }
+        else if text.contains("明日") { raw.dateKind = "offset"; raw.dayOffset = 1 }
+        else if text.contains("今日") { raw.dateKind = "offset"; raw.dayOffset = 0 }
     }
 }
 
@@ -169,7 +192,7 @@ public enum AddTrigger {
         if hasSchedule && addWords.contains(where: t.contains) { return true }
         if ["消して", "削除", "キャンセル", "取り消", "変更", "ずらして", "動かして", "変えて"].contains(where: t.contains) { return false }
         if t.hasSuffix("？") || t.hasSuffix("?") || questionWords.contains(where: t.contains) || hasSchedule { return false }
-        let hasDate = dateWords.contains(where: t.contains) || t.firstMatch(of: #/\d{1,2}月\d{1,2}日/#) != nil
+        let hasDate = dateWords.contains(where: t.contains) || t.firstMatch(of: #/\d{1,2}月\d{1,2}日|\d{1,2}日/#) != nil
         let hasClock = t.firstMatch(of: #/\d{1,2}時/#) != nil || ["午前", "午後", "正午"].contains(where: t.contains)
         return hasDate && hasClock
     }
@@ -192,6 +215,9 @@ public final class EventAddFlow: @unchecked Sendable {
     public init(extractor: EventExtracting, sink: EventSink, calendar: Calendar = .current, expiry: TimeInterval = 60, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.extractor = extractor; self.sink = sink; self.calendar = calendar; self.expiry = expiry; self.clock = clock
     }
+
+    /// 確認待ちの予定（テスト・計測用）。
+    public var pendingDraft: EventDraft? { lock.withLock { pending?.draft } }
 
     /// 確認待ちがあるか（期限内）。
     public var hasPending: Bool {
@@ -225,11 +251,14 @@ public final class EventAddFlow: @unchecked Sendable {
         onWorking()
         AunLog.write("add: 抜き出し開始")
         var raw: RawEvent
-        do { raw = try await extractor.extract(text) } catch {
+        do { raw = try await extractor.extract(ScheduleRouter.normalize(text)) } catch {
             return strong ? "[困り]うまく聞き取れませんでした。もう一度、言ってください。" : nil
         }
         AunLog.write("add: 抜き出し結果 \(raw)")
         raw.ampm = MeridiemHint.from(text)
+        let said = ScheduleRouter.normalize(text)
+        DateHint.apply(to: &raw, text: said)
+        raw.minute = MinuteHint.from(said)
         switch EventDraftBuilder.build(raw, now: now, calendar: calendar) {
         case .failure(.notAdd): return nil
         case .failure(let f): return Self.explain(f, strong: strong)
