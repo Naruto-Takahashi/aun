@@ -1,8 +1,9 @@
-import AunCore
+import Foundation
 
-var timeline = Timeline()
-timeline.mark("start")
-timeline.mark("end")
-if let d = timeline.interval(from: "start", to: "end") {
-    print("aun-bench: timeline ok (\(d.milliseconds) ms)")
+let cmd = CommandLine.arguments.dropFirst().first ?? "help"
+switch cmd {
+case "llm-fm": try await benchFoundationModels()
+case "tts-av": await benchAVSpeech()
+case "stt-sa": try await benchSpeechAnalyzer(files: Array(CommandLine.arguments.dropFirst(2)))
+default: print("usage: aun-bench <llm-fm|tts-av|stt-sa>")
 }
