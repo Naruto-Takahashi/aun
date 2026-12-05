@@ -82,7 +82,7 @@ final class PetPresence: NSObject {
 
     /// 引っ込んでよければ、引っ込む。カーソルが乗っている間や、メニューを開いている間は、引っ込まず、少ししてもう一度見る。
     private func tryDismiss() {
-        guard enabled, isShown, !isExiting, canDismiss() else { return }
+        guard enabled, isShown, !isExiting, !showcasing, canDismiss() else { return }
         if pointerIsOver || menuOpen { scheduleDismiss(after: 1.5); return }
         exit()
     }
@@ -123,8 +123,9 @@ final class PetPresence: NSObject {
     private var padX: Double { Double(window.padX) }
     private var screenFrame: NSRect { (window.screen ?? NSScreen.main)?.frame ?? .zero }
 
-    /// 歩く（ぴょこぴょこ進む）: 弾みと、左右の揺れと、進む向きへの前傾と、着地の沈み込み。
-    /// 歩数は、距離から決める。最後の一歩で、ちょうど着く。
+    /// 歩く（ぴょこぴょこ進む）: 弾み、左右の揺れ、進む向きへの前傾、着地の沈み込みと、踏み切りの溜め。
+    /// 沈み込みは、足が着く瞬間（歩の境目）を山にして、前後へなめらかに広げる（急に変わらない）。
+    /// 横の速さは、空中で速く、足が着くときに遅くする。最後の一歩で、ちょうど着く。
     private func gait(from x0: Double, to x1: Double, y0: Double, y1: Double? = nil, steps: Int? = nil) -> Phase {
         let dist = abs(x1 - x0)
         let n = steps ?? max(2, Int((dist / (Tune.stepLength * charW)).rounded()))
@@ -133,14 +134,16 @@ final class PetPresence: NSObject {
         let yEnd = y1 ?? y0
         return Phase(Double(n) * Tune.stepTime) { u in
             let p = 0.6 * u + 0.4 * (u * u * (3 - 2 * u))            // 出だしと止まり際だけ、少しゆっくり
-            let sf = p * Double(n), phase = sf - floor(sf)
-            let moving = u < 1
-            let land = exp(-phase * 9)                               // 着地の直後ほど、沈む
-            let lift = moving ? sin(.pi * phase) : 0
-            return Frame(x: x0 + (x1 - x0) * p, y: y0 + (yEnd - y0) * p + hop * lift,
-                         rot: moving ? Tune.rock * sin(.pi * sf) - dir * Tune.lean * sin(.pi * u) : 0,
-                         sx: 1 + (moving && sf >= 1 ? 0.02 * land : 0),
-                         sy: 1 + (moving ? 0.018 * lift - (sf >= 1 ? 0.04 * land : 0) : 0))
+            let sf = p * Double(n)
+            let fl = min(floor(sf), Double(n) - 1), phase = sf - fl
+            let q = (fl + phase - 0.5 * sin(2 * .pi * phase) / (2 * .pi)) / Double(n)   // 足が着くときは遅く、空中は速く
+            let lift = sin(.pi * phase)
+            let e0 = min(1, sf * 2), env = e0 * e0 * (3 - 2 * e0)    // 最初の一歩の前だけ、溜めをなめらかに入れる
+            let c = pow(abs(cos(.pi * phase)), 8) * env              // 足が着く前後で、沈む
+            return Frame(x: x0 + (x1 - x0) * q, y: y0 + (yEnd - y0) * q + hop * lift,
+                         rot: Tune.rock * sin(.pi * sf) - dir * Tune.lean * sin(.pi * u),
+                         sx: 1 + 0.02 * c,
+                         sy: 1 + 0.02 * lift - 0.04 * c)
         }
     }
 
@@ -208,8 +211,20 @@ final class PetPresence: NSObject {
 
     // MARK: 登場
 
-    private var enterCount = 0
-    private func enter() {
+    enum EnterStyle: CaseIterable {
+        case walk, peekWalk, jump, pop
+        var label: String { switch self { case .walk: "歩いて入ってくる"; case .peekWalk: "覗いてから歩いて入ってくる"; case .jump: "ぴょんと跳び込む"; case .pop: "ぽんっと現れる" } }
+    }
+    enum ExitStyle: CaseIterable {
+        case walk, jump, fade
+        var label: String { switch self { case .walk: "会釈して歩いて出ていく"; case .jump: "溜めてから跳んで出ていく"; case .fade: "会釈してふわっと薄れる" } }
+    }
+
+    /// 動きが終わったときに 1 度だけ呼ぶ（全部の動きを見るときの、つなぎ）。
+    private var motionDone: (() -> Void)?
+    private func notifyDone() { let m = motionDone; motionDone = nil; m?() }
+
+    private func enter(style forced: EnterStyle? = nil) {
         cancelDismiss()
         let s = side, hx = Double(home.x), hy = Double(home.y)
         let cx = Double(window.frame.origin.x), cy = Double(window.frame.origin.y)
@@ -219,6 +234,7 @@ final class PetPresence: NSObject {
         let finish = { [self] in
             if shouldRestoreEmotion() { view.set(emotion: .neutral) }
             window.setFrameOrigin(home); view.setPose(); view.settleHair()
+            notifyDone()
         }
         if wasShown {                                       // 覗いている途中、または引っ込む途中で呼ばれた: そこから歩いて来る
             var g = gait(from: cx, to: hx, y0: cy, y1: hy)
@@ -226,20 +242,32 @@ final class PetPresence: NSObject {
             play([g, landing(x: hx, y: hy, start: greet)], done: finish)
             return
         }
-        enterCount += 1
-        let style = Int.random(in: 0..<100)
-        if style < 55 {                                     // 歩いて入ってくる
+        let r = Int.random(in: 0..<100)
+        let style = forced ?? (r < 35 ? .walk : r < 55 ? .peekWalk : r < 80 ? .jump : .pop)
+        switch style {
+        case .walk:                                         // 歩いて入ってくる
             prepare(x: offX(s), y: hy)
             view.set(emotion: .happy)
             play([gait(from: offX(s), to: hx, y0: hy), landing(x: hx, y: hy, start: greet)], done: finish)
-        } else if style < 80 {                              // 下から、ひょこっと上がってくる（ドックの陰から）
-            prepare(x: hx, y: belowY)
+        case .jump:                                         // 端から、弧を描いて跳び込み、沈んで着地する
+            prepare(x: offX(s), y: hy)
             view.set(emotion: .happy)
-            play([Phase(0.9, start: { [self] in view.hairSwing(0.05) }) { u in
-                      let e = 1 - pow(1 - u, 3) + 0.045 * sin(.pi * u) * (1 - u)          // 行き過ぎて、戻る
-                      return Frame(x: hx, y: self.lerp(self.belowY, hy, e), sy: 1 + 0.045 * sin(.pi * min(1, u * 1.4)))
-                  }, landing(x: hx, y: hy, depth: 0.05, start: greet)], done: finish)
-        } else {                                            // 端から顔を出して、様子を見てから、歩いて入ってくる
+            let d = abs(offX(s) - hx), dur = min(1.1, max(0.6, 0.45 + d / (charW * 10)))
+            let arc = 0.42 * charH, depth = 0.07
+            play([Phase(dur, start: { [self] in view.hairSwing(0.04) }) { u in
+                      let c = pow(u, 12)                                                  // 着地の直前から、沈み始める
+                      return Frame(x: self.lerp(self.offX(s), hx, u), y: hy + arc * 4 * u * (1 - u),
+                                   rot: Double(s) * 0.08 * sin(.pi * u),
+                                   sx: 1 + depth * 0.5 * c, sy: 1 + 0.06 * sin(.pi * u) - depth * c)
+                  }, landing(x: hx, y: hy, depth: depth, start: greet)], done: finish)
+        case .pop:                                          // その場に、ぽんっと現れる（縮んだ姿から、伸びて、落ち着く）
+            prepare(x: hx, y: hy)
+            view.set(emotion: .happy)
+            play([Phase(0.55, start: { [self] in view.hairSwing(0.05) }) { u in
+                      let e = self.easeOut(u), over = sin(.pi * u)
+                      return Frame(x: hx, y: hy, sx: 1.1 - 0.1 * e - 0.05 * over, sy: 0.82 + 0.18 * e + 0.08 * over, alpha: min(1, u * 3.5))
+                  }, landing(x: hx, y: hy, depth: 0.03, start: greet)], done: finish)
+        case .peekWalk:                                     // 端から顔を出して、様子を見てから、歩いて入ってくる
             let px = peekX(s, visible: 0.42)
             prepare(x: offX(s), y: hy)
             view.set(emotion: .neutral)
@@ -253,7 +281,7 @@ final class PetPresence: NSObject {
 
     // MARK: 退場
 
-    private func exit() {
+    private func exit(style forced: ExitStyle? = nil) {
         guard isShown, !isExiting else { return }
         isExiting = true; isPeeking = false
         home = window.frame.origin
@@ -261,13 +289,28 @@ final class PetPresence: NSObject {
         let bow = Phase(Tune.bow, start: { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.25) }) { u in
             Frame(x: hx, y: hy, sy: 1 - Tune.bowDepth * sin(.pi * u))                  // 片手を挙げて、会釈
         }
-        if Int.random(in: 0..<100) < 70 {                   // 歩いて出ていく
-            play([bow, gait(from: hx, to: offX(s), y0: hy)], done: finishHidden)
-        } else {                                            // しゃがんで、下へ沈んでいく
-            let below = belowY
+        let r = Int.random(in: 0..<100)
+        let style = forced ?? (r < 50 ? .walk : r < 80 ? .jump : .fade)
+        let done = { [self] in finishHidden(); notifyDone() }
+        switch style {
+        case .walk:                                         // 歩いて出ていく
+            play([bow, gait(from: hx, to: offX(s), y0: hy)], done: done)
+        case .jump:                                         // 身を沈めて溜め、端へ向かって跳んで出ていく
+            let d = abs(offX(s) - hx), dur = min(1.1, max(0.55, 0.4 + d / (charW * 10)))
+            let arc = 0.38 * charH
             play([bow,
-                  Phase(0.3) { u in Frame(x: hx, y: hy, sy: 1 - 0.07 * self.easeOut(u)) },
-                  Phase(0.55) { u in Frame(x: hx, y: self.lerp(hy, below, self.easeIn(u)), sy: 0.93 + 0.12 * self.easeIn(u)) }], done: finishHidden)
+                  Phase(0.35) { u in Frame(x: hx, y: hy, rot: -Double(s) * 0.05 * sin(.pi * u / 2), sx: 1 + 0.03 * self.easeOut(u), sy: 1 - 0.09 * self.easeOut(u)) },
+                  Phase(dur) { u in
+                      let k = self.easeOut(min(1, u * 4))                                   // 踏み切りで、溜めが伸びに変わる
+                      return Frame(x: self.lerp(hx, self.offX(s), self.easeIn(u) * 0.5 + u * 0.5), y: hy + arc * 4 * u * (1 - u),
+                                   rot: Double(s) * 0.08 * sin(.pi * u), sx: 1.03 - 0.06 * k, sy: 0.91 + 0.15 * k)
+                  }], done: done)
+        case .fade:                                         // 会釈して、少し浮かびながら、ふわっと薄れる
+            play([bow,
+                  Phase(0.9) { u in
+                      let e = self.easeOut(u)
+                      return Frame(x: hx, y: hy + 0.03 * self.charH * e, sx: 1 - 0.02 * e, sy: 1 + 0.03 * e, alpha: 1 - self.easeIn(u))
+                  }], done: done)
         }
     }
 
@@ -310,7 +353,7 @@ final class PetPresence: NSObject {
         let s = side, hx = Double(home.x), hy = Double(home.y)
         isPeeking = true
         view.set(emotion: .neutral)
-        let end = { [self] in finishHidden() }
+        let end = { [self] in finishHidden(); notifyDone() }
         let look = { [self] (dx: CGFloat, dy: CGFloat) -> () -> Void in { self.view.glance(dx: dx, dy: dy) } }
         switch v {
         case .side:                                          // 端から、体を斜めにして顔を出し、見回して、はっとして、引っ込む
@@ -363,6 +406,54 @@ final class PetPresence: NSObject {
         }
     }
 
+    // MARK: 全部の動きを見る
+
+    private var showcasing = false
+    private var showcaseGen = 0
+    private lazy var caption = CaptionWindow()
+
+    /// 登場・退場・覗きの全パターンを、説明を出しながら、順に見せる。
+    func showcase() {
+        cancelDismiss(); showcaseGen += 1; showcasing = true
+        let g = showcaseGen
+        typealias Step = (String, (@escaping () -> Void) -> Void)
+        var steps: [Step] = []
+        let exits = ExitStyle.allCases
+        for (i, st) in EnterStyle.allCases.enumerated() {
+            let ex = exits[i % exits.count]
+            steps.append(("登場「\(st.label)」", { [self] next in enter(style: st); motionDone = next }))
+            steps.append(("退場「\(ex.label)」", { [self] next in
+                after(1.2) { [self] in exit(style: ex); motionDone = next } }))
+        }
+        steps.append(("退場「\(ExitStyle.jump.label)」", { [self] next in
+            enter(style: .walk); motionDone = { [self] in after(1.2) { [self] in exit(style: .jump); motionDone = next } } }))
+        for v in [Visit.side, .bottom, .doubleTake, .cross] {
+            let name: String = switch v { case .side: "端から覗く"; case .bottom: "下から覗く"; case .doubleTake: "二度見して、覗く"; case .cross: "通りすがる"; case .full: "" }
+            steps.append(("覗き「\(name)」", { [self] next in peek(v); motionDone = next }))
+        }
+        func run(_ i: Int) {
+            guard g == showcaseGen else { return }
+            if i >= steps.count { finishShowcase(); return }
+            caption.show("\(i + 1) / \(steps.count)　\(steps[i].0)")
+            steps[i].1 { [self] in after(1.0) { run(i + 1) } }
+        }
+        let start = { [self] in after(0.4) { run(0) } }
+        if isShown { exit(style: .walk); motionDone = start } else { start() }
+    }
+
+    private func finishShowcase() {
+        showcasing = false
+        caption.show("おわり", hideAfter: 1.5)
+        if !enabled { enter(style: .walk) }
+    }
+
+    private func after(_ seconds: Double, _ work: @escaping () -> Void) {
+        let gen = showcaseGen
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds / max(speed, 0.2)) { [weak self] in
+            MainActor.assumeIsolated { if let self, gen == self.showcaseGen { work() } }
+        }
+    }
+
     /// 動きの確認用: 退場して、少ししてから登場する。
     func preview() {
         cancelDismiss()
@@ -386,5 +477,35 @@ final class PetPresence: NSObject {
     @objc private func frame(_ l: CADisplayLink) {
         guard let a = anim else { l.invalidate(); return }
         if !a.step(CACurrentMediaTime() - a.start) { l.invalidate(); link = nil; anim = nil }
+    }
+}
+
+
+/// 動きの名前を、画面の上に出す小さな表示。
+@MainActor
+final class CaptionWindow {
+    private let panel: NSPanel
+    private let label = NSTextField(labelWithString: "")
+    private var gen = 0
+    init() {
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.level = .statusBar
+        panel.ignoresMouseEvents = true; panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        let box = NSVisualEffectView(frame: panel.contentView!.bounds)
+        box.material = .hudWindow; box.state = .active; box.wantsLayer = true; box.layer?.cornerRadius = 12
+        box.autoresizingMask = [.width, .height]
+        label.font = .systemFont(ofSize: 15, weight: .medium); label.alignment = .center
+        label.frame = NSRect(x: 12, y: 9, width: 396, height: 22); label.autoresizingMask = [.width]
+        box.addSubview(label); panel.contentView = box
+    }
+    func show(_ text: String, hideAfter: Double? = nil) {
+        gen += 1; let g = gen
+        label.stringValue = text
+        if let s = NSScreen.main {
+            panel.setFrameOrigin(NSPoint(x: s.frame.midX - 210, y: s.frame.maxY - 110))
+        }
+        panel.orderFrontRegardless()
+        if let h = hideAfter { DispatchQueue.main.asyncAfter(deadline: .now() + h) { [self] in MainActor.assumeIsolated { if g == gen { panel.orderOut(nil) } } } }
     }
 }

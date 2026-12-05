@@ -70,6 +70,9 @@ final class SettingsMenu: NSObject {
         let prev = NSMenuItem(title: "登場と退場を見る", action: #selector(previewMotion), keyEquivalent: "")
         prev.target = self
         menu.addItem(prev)
+        let all = NSMenuItem(title: "動きを全パターン見る", action: #selector(showcaseMotion), keyEquivalent: "")
+        all.target = self
+        menu.addItem(all)
         menu.addItem(.separator())
 
         let bubbleOn = NSMenuItem(title: "吹き出しを出す", action: #selector(toggleBubble), keyEquivalent: "")
@@ -132,6 +135,7 @@ final class SettingsMenu: NSObject {
     @objc private func previewPeek() { presence.previewPeek() }
     @objc private func toggleAutoHide() { presence.setEnabled(!presence.enabled); Prefs.autoHide = presence.enabled }
     @objc private func previewMotion() { presence.preview() }
+    @objc private func showcaseMotion() { presence.showcase() }
     @objc private func toggleBubble() { bubble.enabled.toggle(); Prefs.bubbleOn = bubble.enabled }
     @objc private func pickRemind(_ s: NSMenuItem) { reminders.leadMinutes = s.tag; Prefs.remind = s.tag }
     @objc private func pickCalendar(_ s: NSMenuItem) {
