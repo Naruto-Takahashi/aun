@@ -283,3 +283,31 @@ private final class Clock: @unchecked Sendable { var t = now }
         #expect(await g.handle("こんにちは") == nil)
     }
 }
+
+@Suite struct CalendarChoiceTests {
+    private typealias C = CalendarChoice.Candidate
+    private let all = [
+        C(id: "1", title: "自宅", source: "iCloud", writable: true),
+        C(id: "2", title: "職場", source: "iCloud", writable: true),
+        C(id: "3", title: "予定表", source: "Exchange", writable: true),
+        C(id: "4", title: "日本の祝日", source: "Google", writable: false),
+        C(id: "5", title: "Daily", source: "Google", writable: true),
+    ]
+    @Test func prefersGoogleWritable() {
+        #expect(CalendarChoice.pick(all, preferred: nil, defaultID: "1")?.title == "Daily")   // システムの既定（自宅）より、Google
+    }
+    @Test func nameWins() {
+        #expect(CalendarChoice.pick(all, preferred: "職場", defaultID: "1")?.title == "職場")
+        #expect(CalendarChoice.pick(all, preferred: " daily ", defaultID: "1")?.title == "Daily")   // 大文字小文字・空白は無視
+    }
+    @Test func unknownOrReadOnlyNameIsNotSilentlyReplaced() {
+        #expect(CalendarChoice.pick(all, preferred: "ない名前", defaultID: "1") == nil)
+        #expect(CalendarChoice.pick(all, preferred: "日本の祝日", defaultID: "1") == nil)   // 書き込めない
+    }
+    @Test func fallsBackToSystemDefault() {
+        let noGoogle = all.filter { $0.source != "Google" }
+        #expect(CalendarChoice.pick(noGoogle, preferred: nil, defaultID: "2")?.title == "職場")
+        #expect(CalendarChoice.pick(noGoogle, preferred: nil, defaultID: nil) == nil)
+        #expect(CalendarChoice.pick([], preferred: nil, defaultID: "1") == nil)
+    }
+}

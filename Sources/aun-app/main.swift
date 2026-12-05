@@ -5,6 +5,7 @@ import AunCore
 //   aun-app                         … 常駐ウィンドウ（待機: まばたき・呼吸）
 //   aun-app [--model M]             … 会話（クリックかホットキーで話しかける）
 //   aun-app --announce "あと10分で、ゼミです。"  … 起動時に 1 度だけ、こちらから話しかける（声かけの確認用）
+//   aun-app --calendar Daily        … 予定の書き込み先（なければ Google の書き込めるもの）
 //   aun-app --demo                  … TTS サーバーが要る。セリフを喋って、口パク・表情を確認する
 //   aun-app --snapshot out.png [--emotion 嬉しい] [--mouth a]  … 見た目を PNG に書き出して終了
 
@@ -101,7 +102,8 @@ if args.contains("--demo") {
 
 if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
-    let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"))
+    let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"),
+                            calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"])
     engine.onState = { st in ui {
         view.setListening(st == .listening)
         if st == .responding { bubble.begin() }
