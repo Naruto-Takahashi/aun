@@ -151,6 +151,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             }
         }
         startButton.isEnabled = status.ready
+        if quitIfNotReady && status.ready && !voiceBusy && !llmBusy { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if self?.status.ready == true { self?.finish() } } }   // 初回の起動で、用意ができたら、そのまま始める
     }
 
     // MARK: 声
@@ -231,7 +232,10 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private var finished = false
     private func finish() {
+        guard !finished else { return }
+        finished = true
         timer?.invalidate()
         window.close()
         onReady()

@@ -57,14 +57,14 @@ public struct SetupStatus: Sendable {
 
     /// aun に同梱する llama-server を使う場合: 本体とモデルが、取得済みか。
     public static func check(llama model: LlamaRuntime.Model) async -> SetupStatus {
-        let v = await VoiceDiscovery.discover()
-        return SetupStatus(voice: v?.kind, ollamaRunning: LlamaRuntime.runtimeInstalled, modelInstalled: LlamaRuntime.modelInstalled(model))
+        let v = await VoiceDiscovery.probe()
+        return SetupStatus(voice: v, ollamaRunning: LlamaRuntime.runtimeInstalled, modelInstalled: LlamaRuntime.modelInstalled(model))
     }
 
     public static func check(model: String) async -> SetupStatus {
-        let v = await VoiceDiscovery.discover()
+        let v = await VoiceDiscovery.probe()
         let models = await OllamaSetup.installedModels()
         let has = models?.contains { $0 == model || $0 == model + ":latest" } ?? false
-        return SetupStatus(voice: v?.kind, ollamaRunning: models != nil, modelInstalled: has)
+        return SetupStatus(voice: v, ollamaRunning: models != nil, modelInstalled: has)
     }
 }

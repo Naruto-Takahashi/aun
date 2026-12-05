@@ -135,14 +135,23 @@ let setupNeeded: Bool = {
     if args.contains("--setup") { return true }
     if voiceFound == nil { return true }
     let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var ok = false
-    Task { ok = await (Prefs.useLlama ? SetupStatus.check(llama: Prefs.llamaModel) : SetupStatus.check(model: chosenModel)).ready; sem.signal() }; sem.wait(); return !ok
+    Task {
+        // ログイン時の起動などで、Ollama より先に立ち上がったときは、少し待つ
+        for attempt in 0..<12 {
+            var st = Prefs.useLlama ? await SetupStatus.check(llama: Prefs.llamaModel) : await SetupStatus.check(model: chosenModel)
+            st.voice = voiceFound?.kind; ok = st.ready
+            if ok || Prefs.useLlama || !OllamaSetup.isInstalled || st.ollamaRunning || voiceFound == nil { break }
+            if attempt < 11 { try? await Task.sleep(for: .seconds(1)) }
+        }
+        sem.signal()
+    }; sem.wait(); return !ok
 }()
 
 if setupNeeded {
     window.orderOut(nil)
     MainActor.assumeIsolated {
         let su = SetupWindow(model: chosenModel) { relaunchApp() }
-        su.quitIfNotReady = true
+        su.quitIfNotReady = !args.contains("--setup")       // --setup は、画面の確認用（自動で閉じない）
         nonisolated(unsafe) let keep = su; setupKeeper = keep
         su.show()
         if let out = opt("--setup-snapshot") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { su.snapshot(to: URL(fileURLWithPath: out)); exit(0) } }
