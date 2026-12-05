@@ -21,7 +21,7 @@ public final class TalkEngine: @unchecked Sendable {
     public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     public let player = AudioPlayer()
     /// 予定の読み出し（EventKit）。定型の依頼は Router が LLM を通さずに答える。
-    public let schedule = EventKitSchedule()
+    public let schedule: EventKitSchedule
     private let router = ScheduleRouter()
     /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
     public private(set) lazy var addFlow = EventAddFlow(extractor: OllamaEventExtractor(model: llm.model), sink: schedule)
@@ -38,7 +38,8 @@ public final class TalkEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var played: [String] = []
 
-    public init(model: String, useAizuchi: Bool = true) {
+    public init(model: String, useAizuchi: Bool = true, calendar: String? = nil) {
+        schedule = EventKitSchedule(preferredCalendar: calendar)
         llm = OllamaChat(model: model)
         self.useAizuchi = useAizuchi
     }

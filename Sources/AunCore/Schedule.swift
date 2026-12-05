@@ -26,7 +26,9 @@ public protocol ScheduleSource: Sendable {
 /// macOS のカレンダー（EventKit）から読む。macOS のカレンダーに追加してあるアカウント（iCloud、Google など）の予定が見える。
 public final class EventKitSchedule: ScheduleSource, EventSink, @unchecked Sendable {
     private let store = EKEventStore()
-    public init() {}
+    /// 予定の書き込み先のカレンダー名（--calendar）。なければ、Google のアカウントの書き込めるもの、それもなければシステムの既定。
+    public var preferredCalendar: String?
+    public init(preferredCalendar: String? = nil) { self.preferredCalendar = preferredCalendar }
 
     public var isAuthorized: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
 
@@ -46,10 +48,15 @@ public final class EventKitSchedule: ScheduleSource, EventSink, @unchecked Senda
 
     // MARK: 書き込み（EventSink）。予定の追加は、復唱して「はい」と言われたあとだけ（EventAddFlow）。
 
-    public func writableCalendarName() -> String? {
-        guard isAuthorized, let c = store.defaultCalendarForNewEvents, c.allowsContentModifications else { return nil }
-        return c.title
+    private func writeCalendar() -> EKCalendar? {
+        guard isAuthorized else { return nil }
+        let cals = store.calendars(for: .event)
+        let cands = cals.map { CalendarChoice.Candidate(id: $0.calendarIdentifier, title: $0.title, source: $0.source.title, writable: $0.allowsContentModifications) }
+        let picked = CalendarChoice.pick(cands, preferred: preferredCalendar, defaultID: store.defaultCalendarForNewEvents?.calendarIdentifier)
+        return picked.flatMap { p in cals.first { $0.calendarIdentifier == p.id } }
     }
+
+    public func writableCalendarName() -> String? { writeCalendar()?.title }
 
     public func exists(title: String, start: Date) async -> Bool {
         guard isAuthorized else { return false }
@@ -58,7 +65,7 @@ public final class EventKitSchedule: ScheduleSource, EventSink, @unchecked Senda
     }
 
     public func save(_ draft: EventDraft) async throws -> String {
-        guard isAuthorized, let cal = store.defaultCalendarForNewEvents, cal.allowsContentModifications else {
+        guard let cal = writeCalendar() else {
             throw NSError(domain: "aun", code: 30, userInfo: [NSLocalizedDescriptionKey: "書き込めるカレンダーがありません"])
         }
         let e = EKEvent(eventStore: store)

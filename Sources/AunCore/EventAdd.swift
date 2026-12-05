@@ -93,6 +93,26 @@ public enum MeridiemHint {
     }
 }
 
+// MARK: 書き込み先の選び方（純粋関数）
+
+/// 予定を書き込むカレンダーを選ぶ。名前の指定があればそれ、なければ Google のアカウントの書き込めるもの、それもなければシステムの既定。
+public enum CalendarChoice {
+    public struct Candidate: Sendable, Equatable {
+        public let id: String, title: String, source: String, writable: Bool
+        public init(id: String, title: String, source: String, writable: Bool) { self.id = id; self.title = title; self.source = source; self.writable = writable }
+    }
+
+    public static func pick(_ candidates: [Candidate], preferred: String?, defaultID: String?) -> Candidate? {
+        let writable = candidates.filter(\.writable)
+        let norm = { (s: String) in s.trimmingCharacters(in: .whitespaces).lowercased() }
+        if let p = preferred.map(norm), !p.isEmpty {
+            return writable.first { norm($0.title) == p }    // 指定されたのに無いときは、勝手に別のカレンダーへ入れない
+        }
+        if let g = writable.filter({ $0.source.lowercased().contains("google") }).sorted(by: { $0.title < $1.title }).first { return g }
+        return writable.first { $0.id == defaultID }
+    }
+}
+
 // MARK: 復唱（純粋関数）
 
 public enum Readback {
