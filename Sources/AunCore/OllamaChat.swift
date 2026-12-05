@@ -15,7 +15,23 @@ public final class OllamaChat: @unchecked Sendable {
 
     /// モデルを読み込んでおく（初回のロードを TTFA から外す）。
     public func warmUp() async {
+        await unloadOthers()
         _ = try? await collect(messages: [ChatMessage(role: "user", content: "。")], maxTokens: 1)
+    }
+
+    /// 使わないモデルを解放する（メモリの節約。ほかのモデルが読み込まれたままだと、合計が大きくなる）。
+    public func unloadOthers() async {
+        guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "http://localhost:11434/api/ps")!),
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = j["models"] as? [[String: Any]] else { return }
+        for m in models {
+            guard let name = m["name"] as? String, name != model else { continue }
+            var req = URLRequest(url: URL(string: "http://localhost:11434/api/generate")!)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["model": name, "keep_alive": 0])
+            _ = try? await URLSession.shared.data(for: req)
+        }
     }
 
     public func collect(messages: [ChatMessage], maxTokens: Int = 200) async throws -> String {
@@ -34,7 +50,7 @@ public final class OllamaChat: @unchecked Sendable {
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     let body: [String: Any] = [
                         "model": model, "stream": true, "think": false, "keep_alive": "30m",
-                        "options": ["num_predict": maxTokens, "temperature": 0.8],
+                        "options": ["num_predict": maxTokens, "temperature": 0.8, "num_ctx": 4096],
                         "messages": messages.map { ["role": $0.role, "content": $0.content] },
                     ]
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)

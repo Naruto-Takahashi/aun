@@ -17,10 +17,10 @@ public final class VoicevoxClient: @unchecked Sendable {
         return (try? await URLSession.shared.data(for: req)) != nil
     }
 
-    public func synthesize(_ text: String, style: Int = styleNormal) async throws -> Result {
+    public func synthesize(_ text: String, style: Int = styleNormal, speed: Double = 1.1) async throws -> Result {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "style": style])
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "style": style, "speed": speed])
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             throw NSError(domain: "voicevox", code: 1, userInfo: [NSLocalizedDescriptionKey: "tts failed: \(text)"])

@@ -1,8 +1,12 @@
 import Foundation
 
 /// LLM のストリームを TTS 向けに区切る（設計書 第 6 節）。
-/// 1 つ目は短く（読点か約 10 文字）、2 つ目からは文末（。！？）で切る。
+/// 既定は文末（。！？）でだけ切る。文の途中で切ると、VOICEVOX が断片を 1 文として読んで、
+/// 音の高さが不自然に落ちる（VoxMate も文末でしか切っていなかった）。
+/// 最初の一文を短くするのは、プロンプト側で行う（Persona）。
 public struct Chunker {
+    /// true にすると、1 つ目だけ読点・約 10 文字で切る（速いが、不自然になりやすい）。
+    public var cutFirstChunkEarly = false
     public var firstChunkChars = 10
     public var maxChunkChars = 60
     private var buffer = ""
@@ -34,7 +38,7 @@ public struct Chunker {
     }
 
     private func nextCut() -> String.Index? {
-        if emitted == 0 {
+        if emitted == 0 && cutFirstChunkEarly {
             // 1 つ目: 読点などがあればそこで、なければ firstChunkChars 文字で切る
             for (i, ch) in zip(buffer.indices, buffer) where Self.firstBreaks.contains(ch) && buffer.distance(from: buffer.startIndex, to: i) >= 2 {
                 return buffer.index(after: i)

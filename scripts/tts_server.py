@@ -38,6 +38,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         style = body.get("style", DEFAULT_STYLE)
         q = syn.create_audio_query(body["text"], style)
+        q.speed_scale = body.get("speed", 1.1)  # VoxMate は 1.12 だった
         wav = syn.synthesis(q, style)
         t = 0.0
         moras = []
