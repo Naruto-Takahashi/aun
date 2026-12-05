@@ -24,7 +24,7 @@ public protocol ScheduleSource: Sendable {
 }
 
 /// macOS のカレンダー（EventKit）から読む。macOS のカレンダーに追加してあるアカウント（iCloud、Google など）の予定が見える。
-public final class EventKitSchedule: ScheduleSource, @unchecked Sendable {
+public final class EventKitSchedule: ScheduleSource, EventSink, @unchecked Sendable {
     private let store = EKEventStore()
     public init() {}
 
@@ -42,5 +42,28 @@ public final class EventKitSchedule: ScheduleSource, @unchecked Sendable {
             CalendarEvent(title: $0.title ?? "", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay,
                           id: "\($0.eventIdentifier ?? $0.title ?? "")@\($0.startDate.timeIntervalSince1970)")
         }
+    }
+
+    // MARK: 書き込み（EventSink）。予定の追加は、復唱して「はい」と言われたあとだけ（EventAddFlow）。
+
+    public func writableCalendarName() -> String? {
+        guard isAuthorized, let c = store.defaultCalendarForNewEvents, c.allowsContentModifications else { return nil }
+        return c.title
+    }
+
+    public func exists(title: String, start: Date) async -> Bool {
+        guard isAuthorized else { return false }
+        let pred = store.predicateForEvents(withStart: start.addingTimeInterval(-60), end: start.addingTimeInterval(60), calendars: nil)
+        return store.events(matching: pred).contains { $0.title == title && abs($0.startDate.timeIntervalSince(start)) < 60 }
+    }
+
+    public func save(_ draft: EventDraft) async throws -> String {
+        guard isAuthorized, let cal = store.defaultCalendarForNewEvents, cal.allowsContentModifications else {
+            throw NSError(domain: "aun", code: 30, userInfo: [NSLocalizedDescriptionKey: "書き込めるカレンダーがありません"])
+        }
+        let e = EKEvent(eventStore: store)
+        e.title = draft.title; e.startDate = draft.start; e.endDate = draft.end; e.calendar = cal
+        try store.save(e, span: .thisEvent)
+        return cal.title
     }
 }
