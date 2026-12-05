@@ -17,6 +17,12 @@
 
 キャラの立ち絵はこのリポジトリに含まない（[ADR-0003](docs/adr/0003-assets-not-in-repo.md)）。
 
+使うキャラは **WhiteCUL**。
+
+- 立ち絵: 坂本アヒルさん制作の非公式フリー立ち絵素材「WhiteCUL立ち絵素材」を、[tachie.net](https://tachie.net/) からダウンロードし、`assets/psd/whitecul/` に置く。
+- 音声: VOICEVOX の WhiteCUL（[VOICEVOX 利用規約](https://voicevox.hiroshiba.jp/term/)と WhiteCUL の利用規約に従う）。
+- クレジット: `ZAN-SHIN:WhiteCUL` / `VOICEVOX:WhiteCUL`（[ZAN-SHIN 二次創作ガイドライン](https://zan-shin.net/guideline/)第 6 条）。
+
 ## ライセンス
 
 コードは [MIT License](LICENSE)。キャラ素材・音声は、それぞれの配布元の規約に従う。
