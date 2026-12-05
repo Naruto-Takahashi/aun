@@ -31,7 +31,7 @@ public final class VoicevoxClient: @unchecked Sendable {
            let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] {
             for m in arr {
                 guard let t = m["t"] as? String, let s = m["s"] as? Double, let e = m["e"] as? Double else { continue }
-                moras.append(.init(text: t, start: .seconds(s), end: .seconds(e)))
+                moras.append(.init(text: t, vowel: m["v"] as? String ?? "", start: .seconds(s), end: .seconds(e)))
             }
         }
         return Result(samples: samples, sampleRate: rate, moras: moras)

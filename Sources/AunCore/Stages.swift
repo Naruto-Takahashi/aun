@@ -21,10 +21,11 @@ public protocol SpeechSynthesizer: Sendable {
 public struct SynthesizedSpeech: Sendable {
     public struct Mora: Sendable {
         public let text: String
+        public let vowel: String      // a i u e o N cl pau（無声化は大文字）
         public let start: Duration
         public let end: Duration
-        public init(text: String, start: Duration, end: Duration) {
-            self.text = text; self.start = start; self.end = end
+        public init(text: String, vowel: String = "", start: Duration, end: Duration) {
+            self.text = text; self.vowel = vowel; self.start = start; self.end = end
         }
     }
     public let samples: [Float]
