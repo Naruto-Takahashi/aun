@@ -1,43 +1,83 @@
 import AppKit
 import AunCore
 
-/// 吹き出しの色（感情ごと）。
+/// 吹き出しの色（感情ごと）。`accent` は縁と色味、`tint` は背景に薄く重ねる色。
 struct BubbleStyle {
-    let fill: NSColor, line: NSColor
+    let accent: NSColor
     static func of(_ e: Emotion) -> BubbleStyle {
         func c(_ r: Int, _ g: Int, _ b: Int) -> NSColor { NSColor(calibratedRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1) }
         switch e {
-        case .neutral: return .init(fill: c(255, 255, 255), line: c(74, 90, 115))
-        case .happy: return .init(fill: c(255, 247, 230), line: c(232, 162, 58))
-        case .worried: return .init(fill: c(234, 241, 255), line: c(91, 134, 214))
-        case .surprised: return .init(fill: c(255, 251, 224), line: c(214, 176, 30))
-        case .troubled: return .init(fill: c(241, 238, 252), line: c(138, 120, 208))
-        case .shy: return .init(fill: c(255, 238, 243), line: c(229, 127, 160))
+        case .neutral: return .init(accent: c(110, 150, 220))
+        case .happy: return .init(accent: c(240, 170, 60))
+        case .worried: return .init(accent: c(90, 140, 230))
+        case .surprised: return .init(accent: c(225, 190, 40))
+        case .troubled: return .init(accent: c(150, 125, 225))
+        case .shy: return .init(accent: c(240, 125, 165))
         }
     }
 }
 
-/// 四隅のうち右下だけを尖らせた角丸の箱。尖らせた角が、キャラへの吹き口になる。
-final class BubbleBox: NSView {
-    var style = BubbleStyle.of(.neutral) { didSet { needsDisplay = true } }
-    var scale: CGFloat = 1 { didSet { needsDisplay = true } }
-    private var radius: CGFloat { 18 * scale }
-    private var lineWidth: CGFloat { max(1.5, 2 * scale) }
+/// 吹き出しの見た目の数値。
+enum BubbleTune {
+    static let radius: CGFloat = 16          // 角の丸み
+    static let tintAlpha: CGFloat = 0.14     // 感情の色を、背景に重ねる濃さ
+    static let lineAlpha: CGFloat = 0.85     // 縁の濃さ
+}
 
-    override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), k = radius
-        let p = NSBezierPath()
-        p.move(to: NSPoint(x: r.minX + k, y: r.minY))
-        p.line(to: NSPoint(x: r.maxX, y: r.minY))                                   // 右下は尖らせる
-        p.line(to: NSPoint(x: r.maxX, y: r.maxY - k))
-        p.appendArc(withCenter: NSPoint(x: r.maxX - k, y: r.maxY - k), radius: k, startAngle: 0, endAngle: 90)
-        p.line(to: NSPoint(x: r.minX + k, y: r.maxY))
-        p.appendArc(withCenter: NSPoint(x: r.minX + k, y: r.maxY - k), radius: k, startAngle: 90, endAngle: 180)
-        p.line(to: NSPoint(x: r.minX, y: r.minY + k))
-        p.appendArc(withCenter: NSPoint(x: r.minX + k, y: r.minY + k), radius: k, startAngle: 180, endAngle: 270)
-        p.close()
-        style.fill.setFill(); p.fill()
-        style.line.setStroke(); p.lineWidth = lineWidth; p.lineJoinStyle = .miter; p.stroke()
+/// すりガラスの角丸の箱。
+final class BubbleBox: NSVisualEffectView {
+    var style = BubbleStyle.of(.neutral) { didSet { restyle() } }
+    var scale: CGFloat = 1 { didSet { needsLayout = true } }
+    var sharpOnRight = true { didSet { needsLayout = true } }
+    private let tint = CAShapeLayer(), line = CAShapeLayer(), mask = CAShapeLayer()
+    private var lineWidth: CGFloat { max(1.2, 1.5 * scale) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .popover; blendingMode = .behindWindow; state = .active
+        wantsLayer = true
+        tint.lineWidth = 0; line.fillColor = nil
+        layer?.addSublayer(tint); layer?.addSublayer(line)
+        layer?.mask = mask
+        restyle()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func restyle() {
+        tint.fillColor = style.accent.withAlphaComponent(BubbleTune.tintAlpha).cgColor
+        line.strokeColor = style.accent.withAlphaComponent(BubbleTune.lineAlpha).cgColor
+    }
+
+    override func layout() {
+        super.layout()
+        let path = outline(in: bounds)
+        mask.path = path; tint.path = path; line.path = path
+        line.lineWidth = lineWidth * 2          // 外半分はマスクで切れるので、倍にして内側の太さを保つ
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        [tint, line, mask].forEach { $0.frame = bounds }
+        CATransaction.commit()
+        window?.invalidateShadow()
+    }
+
+    /// 角丸の箱。キャラに近い側の下の角だけ、尖らせる（`sharpOnRight` なら右下、でなければ左下）。
+    private func outline(in r: NSRect) -> CGPath {
+        let k = BubbleTune.radius * scale
+        let p = CGMutablePath()
+        let right = sharpOnRight
+        p.move(to: CGPoint(x: r.minX + (right ? k : 0), y: r.minY))
+        if right {
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: k)
+            p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: k)
+            p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY), radius: k)
+        } else {
+            p.move(to: CGPoint(x: r.minX, y: r.minY))
+            p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: k)
+            p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: k)
+            p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.minY), radius: k)
+        }
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -60,7 +100,7 @@ final class BubbleWindow: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
         label.font = .systemFont(ofSize: 15, weight: .medium)
-        label.textColor = NSColor(calibratedWhite: 0.13, alpha: 1)
+        label.textColor = .labelColor
         label.isSelectable = false
         box.addSubview(label)
         contentView = box
@@ -74,10 +114,22 @@ final class BubbleWindow: NSPanel {
         let px = 14 * scale, py = 12 * scale
         label.preferredMaxLayoutWidth = maxWidth - 2 * px
         let size = label.sizeThatFits(NSSize(width: maxWidth - 2 * px, height: .greatestFiniteMagnitude))
-        let w = min(maxWidth, size.width + 2 * px), h = size.height + 2 * py
-        label.frame = NSRect(x: px, y: py, width: w - 2 * px, height: size.height)
+        let body = min(maxWidth, size.width + 2 * px)
+        let w = body, h = size.height + 2 * py
         let a = (anchor as? PetWindow)?.charFrame ?? anchor.frame      // 余白を除いた、キャラそのものの枠
-        setFrame(NSRect(x: a.minX - w + 40 * scale, y: a.maxY - h - 120 * scale, width: w, height: h), display: true)
+        let y = a.maxY - h - 120 * scale
+        // 既定はキャラの左。左に入りきらないとき（画面の左端）は、右に出す。
+        let screen = (anchor.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let margin = 8 * scale
+        var x = a.minX - w + 40 * scale
+        var onLeft = true
+        if x < screen.minX + margin { onLeft = false; x = a.maxX - 40 * scale }
+        if screen.width > 0 { x = min(max(x, screen.minX + margin), screen.maxX - w - margin) }
+        let yy = screen.height > 0 ? min(max(y, screen.minY + margin), screen.maxY - h - margin) : y
+        box.sharpOnRight = onLeft              // 左に出すなら右下、右に出すなら左下を尖らせる（キャラ側）
+        label.frame = NSRect(x: px, y: py, width: body - 2 * px, height: size.height)
+        setFrame(NSRect(x: x, y: yy, width: w, height: h), display: true)
+        box.needsLayout = true
         orderFrontRegardless()
     }
 
