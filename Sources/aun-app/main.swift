@@ -194,6 +194,8 @@ if setupNeeded {
         else { ui { bubble.begin(); bubble.add("この Mac ではマイクが使えないので、話しかけられません。", emotion: .troubled, after: 0, near: window); bubble.end(hideAfter: 4) } }
     }
     view.onClick = { talk() }
+    view.onDragBegan = { MainActor.assumeIsolated { presence.grabbed() } }
+    view.onDragEnded = { MainActor.assumeIsolated { presence.dropped() } }
     NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in llamaChat?.stop() }       // 同梱の llama-server も止める
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
