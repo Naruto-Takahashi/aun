@@ -67,15 +67,15 @@ private func tempURL() -> URL { FileManager.default.temporaryDirectory.appending
 
 @Suite struct FactsTests {
     @Test("覚えておくことの抜き出し: 行の形だけ拾い、20 項目までにする") func t1() async {
-        let items = await ConversationMemory.extractFacts(from: "x", existing: [], using: StubFacts(reply: "- 猫のもちを飼っている\n説明の行\n- 紅茶が好き\n-\n- （なし）"))
+        let items = await ConversationMemory.extractFacts(from: "ユーザー: 猫のもちを飼っている。紅茶が好き", existing: [], using: StubFacts(reply: "- 猫のもちを飼っている\n説明の行\n- 紅茶が好き\n-\n- （なし）"))
         #expect(items == ["猫のもちを飼っている", "紅茶が好き"])
         let many = (0..<30).map { "- 項目\($0)" }.joined(separator: "\n")
-        #expect(await ConversationMemory.extractFacts(from: "x", existing: [], using: StubFacts(reply: many))?.count == 20)
+        #expect(await ConversationMemory.extractFacts(from: "ユーザー: " + (0..<30).map { "項目\($0)" }.joined(separator: " "), existing: [], using: StubFacts(reply: many))?.count == 20)
     }
     @Test("畳むときに、覚えておくことも更新して、保存・忘れる・system prompt に入る") func t2() async {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("aun-facts-\(UUID().uuidString)/c.json")
         let m = ConversationMemory(url: url, keep: 2, limit: 4)
-        for i in 0..<6 { m.append(role: "user", content: "発言\(i)") }
+        for i in 0..<6 { m.append(role: "user", content: "うちは猫を飼っています\(i)") }
         await m.compactIfNeeded(using: StubFacts(reply: "- 猫を飼っている"))
         #expect(m.factList == ["猫を飼っている"])
         #expect(ConversationMemory(url: url).factList == ["猫を飼っている"])
@@ -83,6 +83,13 @@ private func tempURL() -> URL { FileManager.default.temporaryDirectory.appending
         m.forget()
         #expect(m.factList.isEmpty)
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    @Test("事実は、ユーザーの発言に根拠があるものだけ残す") func t6() {
+        let said = "ユーザー: 私は猫を飼っていて、コーヒーが好きです"
+        #expect(ConversationMemory.isGrounded("好き：コーヒーが好き", in: said))
+        #expect(!ConversationMemory.isGrounded("家族：妻と2人で暮らす", in: said))
+        #expect(!ConversationMemory.isGrounded("食事：昼食はラーメン", in: said))
     }
 }
 

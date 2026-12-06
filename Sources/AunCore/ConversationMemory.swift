@@ -81,16 +81,27 @@ public final class ConversationMemory: @unchecked Sendable {
         新しい会話:
         \(lines)
 
-        新しい会話に出た、ユーザー自身の変わりにくい事実（家族・ペット・仕事・好き嫌い・習慣・持病など）を一覧に足し、変わったことは直す。一時的な予定・その日の気分・雑談は入れない。会話にないことは書かない。各項目は 30 字以内で、1 行に 1 つ、「- 」で始める。全部で 20 項目以内。一覧だけを出す。
+        新しい会話で、ユーザー自身が自分について話した、変わりにくい事実だけを、一覧に足し、変わったことは直す。あいさつ・一時的な予定・その日の気分・雑談は入れない。ユーザーが言っていないことは、絶対に書かない。話していなければ、今の一覧をそのまま出す。各項目は 30 字以内で、1 行に 1 つ、「- 」で始める。全部で 20 項目以内。一覧だけを出す。
         """
         guard let out = try? await llm.collect(messages: [ChatMessage(role: "user", content: prompt)], maxTokens: 500) else { return nil }
+        let said = lines.split(separator: "\n").filter { $0.hasPrefix("ユーザー:") }.joined(separator: "\n")
         let items = out.split(separator: "\n").compactMap { l -> String? in
             let t = l.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("-") else { return nil }
             let v = t.dropFirst().trimmingCharacters(in: .whitespaces)
             return v.isEmpty || v.contains("（なし）") ? nil : String(v.prefix(60))
         }
-        return Array(items.prefix(20))
+        // 今の一覧にあったもの、または、ユーザーの発言に根拠があるものだけを残す（小さなモデルは、ありもしない事実を作る）
+        return Array(items.filter { existing.contains($0) || isGrounded($0, in: said) }.prefix(20))
+    }
+
+    /// 項目の中身（「見出し：中身」の中身）の 3 文字（短ければ 2 文字）の並びが、ユーザーの発言に出てくるか。
+    static func isGrounded(_ fact: String, in said: String) -> Bool {
+        let body = fact.split(whereSeparator: { "：:".contains($0) }).last.map(String.init) ?? fact
+        let chars = Array(body.filter { !" 　、。".contains($0) })
+        guard chars.count >= 2 else { return false }
+        let n = min(3, chars.count)
+        return (0...(chars.count - n)).contains { said.contains(String(chars[$0..<($0 + n)])) }
     }
 
     private func save() {
