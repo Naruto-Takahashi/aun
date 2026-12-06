@@ -350,6 +350,7 @@ final class CharacterView: NSView {
         gazeTimer?.invalidate()
         gazeTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 1.8...5.5), repeats: false) { [weak self] _ in
             guard let self else { return }
+            if self.following { self.scheduleGaze(); return }        // カーソルを追っている間は、ひとりでに動かさない
             let glance = Double.random(in: 0...1) < 0.25 && self.segments.isEmpty
             if glance {
                 let dx = CGFloat.random(in: 7...10) * (Bool.random() ? 1 : -1)
@@ -361,6 +362,13 @@ final class CharacterView: NSView {
             self.scheduleGaze()
         }
     }
+
+    /// カーソルを目で追っているか。追っている間は、ひとりでの視線の動きを止める。
+    private var following = false
+    /// カーソルの方へ、黒目を向ける。
+    func followGaze(dx: CGFloat, dy: CGFloat) { following = true; moveGaze(dx: dx, dy: dy) }
+    /// 追うのをやめて、ふつうの視線に戻る。
+    func stopFollowing() { guard following else { return }; following = false; moveGaze(dx: 0, dy: 0) }
 
     /// 視線を向ける（キャンバス上の点数。正が右）。
     func glance(dx: CGFloat, dy: CGFloat = 0) { moveGaze(dx: dx, dy: dy) }

@@ -62,7 +62,7 @@ final class PetPresence: NSObject {
     func summonByMouse() {
         guard !isShown else { return }
         summon()
-        scheduleDismiss(after: 7)
+        scheduleDismiss(after: Prefs.dismissAfter)
     }
 
     /// いまキャラがいる（または、いつもいる）端の、見張る範囲（画面の座標）。
