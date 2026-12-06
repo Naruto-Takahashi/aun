@@ -10,6 +10,11 @@ public enum SecretStore {
         SecItemDelete(base as CFDictionary)
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
+        // どのアプリにも、確認なしで読ませる（アプリを入れ直すたびに、確認が出るのを避ける。値は、キーチェーンの中で暗号化されたまま）
+        var access: SecAccess?
+        if SecAccessCreate("aun" as CFString, nil, &access) == errSecSuccess, let access { add[kSecAttrAccess as String] = access }
+        if SecItemAdd(add as CFDictionary, nil) == errSecSuccess { return true }
+        add[kSecAttrAccess as String] = nil          // 失敗しても、値は失わない
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
@@ -18,7 +23,11 @@ public enum SecretStore {
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        guard let v = String(data: d, encoding: .utf8) else { return nil }
+        // 前の作りで入れたものは、確認が毎回出る。読めたこの機会に、確認なしで読める形に入れ直す（1 度だけ）
+        let flag = "secretOpen.\(account)"
+        if !UserDefaults.standard.bool(forKey: flag), set(v, account: account) { UserDefaults.standard.set(true, forKey: flag) }
+        return v
     }
 
     public static func remove(account: String) {
