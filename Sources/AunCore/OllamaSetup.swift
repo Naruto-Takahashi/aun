@@ -21,12 +21,8 @@ public enum OllamaSetup {
         return ms.compactMap { $0["name"] as? String }
     }
 
-    /// この Mac の RAM に合う、会話用のモデル（実測は 32GB の Mac のみ。小さい RAM の目安は未検証）。
-    public static func recommendedModel(ramBytes: UInt64 = ProcessInfo.processInfo.physicalMemory) -> (name: String, sizeGB: Double) {
-        let gb = Double(ramBytes) / 1_073_741_824
-        if gb < 12 { return ("qwen3:4b-instruct-2507-q4_K_M", 2.5) }
-        return ("qwen3:8b", 5.2)
-    }
+    /// おすすめの会話用モデル。8B は 4B より精度が上がらず約 2 倍遅かったので、RAM によらず 4B にする。
+    public static func recommendedModel() -> (name: String, sizeGB: Double) { ("qwen3:4b-instruct-2507-q4_K_M", 2.5) }
 
     /// モデルを取得する。`progress(進み 0〜1 または nil, 状態)`。Task のキャンセルで中止される。
     public static func pull(model: String, progress: @escaping @Sendable (Double?, String) -> Void) async throws {

@@ -14,17 +14,15 @@ public enum LlamaRuntime {
         public var sizeGB: Double { Double(bytes) / 1_073_741_824 }
     }
     public static let models: [Model] = [
-        Model(id: "qwen3-4b-instruct-2507", label: "Qwen3 4B Instruct（軽め）", file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        Model(id: "qwen3-4b-instruct-2507", label: "Qwen3 4B（速い・おすすめ）", file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
               url: URL(string: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf")!,
               sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", bytes: 2_497_281_120),
-        Model(id: "qwen3-8b", label: "Qwen3 8B（標準）", file: "Qwen3-8B-Q4_K_M.gguf",
+        Model(id: "qwen3-8b", label: "Qwen3 8B（大きめ・約2倍遅い）", file: "Qwen3-8B-Q4_K_M.gguf",
               url: URL(string: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf")!,
               sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", bytes: 5_027_783_488),
     ]
-    /// この Mac の RAM に合うモデル（実測は 32GB の Mac のみ。小さい RAM の目安は未検証）。
-    public static func recommended(ramBytes: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Model {
-        Double(ramBytes) / 1_073_741_824 < 12 ? models[0] : models[1]
-    }
+    /// おすすめのモデル。予定の抜き出しの正解率は 4B と 8B で同じで、8B は約 2 倍遅かったので、RAM によらず 4B にする（ADR-0006 の追記）。
+    public static func recommended() -> Model { models[0] }
 
     public static var dir: URL { AppPaths.support.appendingPathComponent("llama") }
     public static var serverURL: URL { dir.appendingPathComponent("runtime/llama-\(tag)/llama-server") }
