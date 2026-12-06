@@ -64,3 +64,31 @@ private func tempURL() -> URL { FileManager.default.temporaryDirectory.appending
         #expect(!Persona.systemPrompt(memory: "").contains("以前の会話の覚え書き"))
     }
 }
+
+@Suite struct FactsTests {
+    @Test("覚えておくことの抜き出し: 行の形だけ拾い、20 項目までにする") func t1() async {
+        let items = await ConversationMemory.extractFacts(from: "x", existing: [], using: StubFacts(reply: "- 猫のもちを飼っている\n説明の行\n- 紅茶が好き\n-\n- （なし）"))
+        #expect(items == ["猫のもちを飼っている", "紅茶が好き"])
+        let many = (0..<30).map { "- 項目\($0)" }.joined(separator: "\n")
+        #expect(await ConversationMemory.extractFacts(from: "x", existing: [], using: StubFacts(reply: many))?.count == 20)
+    }
+    @Test("畳むときに、覚えておくことも更新して、保存・忘れる・system prompt に入る") func t2() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aun-facts-\(UUID().uuidString)/c.json")
+        let m = ConversationMemory(url: url, keep: 2, limit: 4)
+        for i in 0..<6 { m.append(role: "user", content: "発言\(i)") }
+        await m.compactIfNeeded(using: StubFacts(reply: "- 猫を飼っている"))
+        #expect(m.factList == ["猫を飼っている"])
+        #expect(ConversationMemory(url: url).factList == ["猫を飼っている"])
+        #expect(Persona.systemPrompt(facts: m.factList).contains("- 猫を飼っている"))
+        m.forget()
+        #expect(m.factList.isEmpty)
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}
+
+private struct StubFacts: LanguageModel {
+    let model = "stub"; let reply: String
+    func warmUp() async {}
+    func stream(messages: [ChatMessage], maxTokens: Int) -> AsyncThrowingStream<String, Error> { AsyncThrowingStream { $0.yield(reply); $0.finish() } }
+    func completeJSON(messages: [ChatMessage], schema: [String: Any], timeout: TimeInterval) async throws -> String { "{}" }
+}

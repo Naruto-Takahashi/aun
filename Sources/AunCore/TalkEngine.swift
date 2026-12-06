@@ -138,7 +138,7 @@ public final class TalkEngine: @unchecked Sendable {
         lock.withLock { played = [] }
         let said = preset == nil ? spokenAizuchi : nil
         spokenAizuchi = nil
-        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt(aizuchi: said, memory: memory.summaryText))] + memory.recent()
+        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt(aizuchi: said, memory: memory.summaryText, facts: memory.factList))] + memory.recent()
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
