@@ -26,6 +26,8 @@ public final class TalkEngine: @unchecked Sendable {
     /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
     public private(set) lazy var addFlow = EventAddFlow(extractor: LLMEventExtractor(llm: llm), sink: schedule)
     public let useAizuchi: Bool
+    /// 家電の入り切り（SwitchBot）。認証情報がなければ、何もしない。
+    public let home = HomeControl()
     public private(set) var state = State.idle { didSet { AunLog.write("state: \(oldValue) → \(state)"); onState?(state) } }
 
     private let mic = MicCapture()
@@ -148,6 +150,7 @@ public final class TalkEngine: @unchecked Sendable {
                 let routed: String?
                 if let preset { routed = preset }
                 else if let added = await self.addFlow.handle(text, onWorking: { sourceCont.yield("[通常]確認しますね。") }) { routed = added }
+                else if let h = await self.home.handle(text) { routed = h }
                 else { routed = await self.router.answer(to: text, source: self.schedule) }
                 AunLog.write("route: \(routed.map { "答え「\($0)」" } ?? "LLM")")
                 if let r = routed { sourceCont.yield(r); sourceCont.finish(); return }

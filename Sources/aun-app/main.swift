@@ -59,6 +59,28 @@ final class PetWindow: NSPanel {
     }
 }
 
+if args.contains("--import-switchbot") {      // 標準入力の SWITCHBOT_TOKEN= / SWITCHBOT_SECRET= の 2 行を、キーチェーンへ入れる（値は表示しない）
+    var t = "", s = ""
+    while let line = readLine() {
+        let l = line.hasPrefix("export ") ? String(line.dropFirst(7)) : line
+        guard let eq = l.firstIndex(of: "=") else { continue }
+        let v = String(l[l.index(after: eq)...]).trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t"))
+        if l.hasPrefix("SWITCHBOT_TOKEN") { t = v } else if l.hasPrefix("SWITCHBOT_SECRET") { s = v }
+    }
+    guard !t.isEmpty, !s.isEmpty, SecretStore.set(t, account: SwitchBotClient.tokenAccount), SecretStore.set(s, account: SwitchBotClient.secretAccount) else { print("取り込めませんでした"); exit(1) }
+    print("キーチェーンに入れました（token \(t.count) 文字、secret \(s.count) 文字）")
+    if let c = SwitchBotClient.fromKeychain() {
+        let done = DispatchSemaphore(value: 0)
+        Task {
+            do { for d in try await c.devices() { print("  \(d.infrared ? "赤外線" : "本体")  \(d.name)  [\(d.type)]") } }
+            catch { print("機器の一覧を取れませんでした: \(error.localizedDescription)") }
+            done.signal()
+        }
+        done.wait()
+    }
+    exit(0)
+}
+
 guard let assets = findAssets() else {
     print("assets/whitecul が見つかりません。scripts/psd_export.py で PSD を書き出してください。")
     exit(1)
