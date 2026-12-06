@@ -152,7 +152,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func comings(_ f: Form) {
         f.header("出たり引っ込んだり")
-        f.toggle("必要なときだけ出る", hint: "話し終わると引っ込み、呼ぶと出てきます", on: o.presence.enabled) { [o] on in o.presence.setEnabled(on); Prefs.autoHide = on }
+        f.toggle("使わないときは引っ込む", hint: "オフにすると、ずっと出たままになります", on: o.presence.enabled) { [o] on in o.presence.setEnabled(on); Prefs.autoHide = on }
         f.slider("引っ込むまでの時間", value: Prefs.dismissAfter, range: 5...60, format: { "\(Int($0))秒" }) { Prefs.dismissAfter = $0 }
         f.toggle("ときどき様子を見に来る", hint: "引っ込んでいるとき、ふらっと顔を出します", on: o.presence.peekEnabled) { [o] on in o.presence.peekEnabled = on; Prefs.peek = on }
         f.slider("動きの速さ", value: o.presence.speed, range: 0.3...1.5, format: { $0 < 0.5 ? "とてもゆっくり" : $0 < 0.8 ? "ゆっくり" : $0 < 1.1 ? "ふつう" : "はやい" }) { [o] v in
