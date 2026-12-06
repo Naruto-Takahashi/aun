@@ -120,7 +120,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
         // LLM
         llmHeader.stringValue = Prefs.useLlama ? "頭脳（aun の LLM）" : "頭脳（Ollama とモデル）"
-        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす（試験）"
+        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす"
         if Prefs.useLlama {
             let m = Prefs.llamaModel
             if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(m.label)）"; llmButton.isHidden = true }
