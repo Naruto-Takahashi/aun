@@ -1,11 +1,12 @@
 import AunCore
 import Foundation
 
-/// 内蔵の AI で、続けて会話して、返事をそのまま並べる（賢さの目視評価用。要求は、台本の数だけ）。
-func benchChatEval() async throws {
+/// 内蔵の AI（引数で GGUF を渡せば、それ）で、続けて会話して、返事をそのまま並べる（賢さの目視評価用。要求は、台本の数だけ）。
+func benchChatEval(modelPath: String?) async throws {
     let m = LlamaRuntime.recommended()
-    if !LlamaRuntime.runtimeInstalled || !LlamaRuntime.modelInstalled(m) { print("内蔵の AI が未取得です"); return }
-    let llm = LlamaServerChat(modelName: m.label, modelPath: LlamaRuntime.modelURL(m))
+    let path = modelPath.map { URL(fileURLWithPath: $0) } ?? LlamaRuntime.modelURL(m)
+    if !LlamaRuntime.runtimeInstalled || !FileManager.default.fileExists(atPath: path.path) { print("内蔵の AI が未取得です"); return }
+    let llm = LlamaServerChat(modelName: path.lastPathComponent, modelPath: path)
     await llm.warmUp()
     let mem = ConversationMemory(url: nil, keep: 8, limit: 16)
     let script = [
