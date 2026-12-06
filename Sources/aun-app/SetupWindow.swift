@@ -30,9 +30,9 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 
     init(model: String, onReady: @escaping () -> Void) {
         self.model = model; self.onReady = onReady
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 360), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
-        window.title = "aun のセットアップ"; window.isReleasedWhenClosed = false; window.delegate = self
+        window.title = "aun の準備"; window.isReleasedWhenClosed = false; window.delegate = self
         build()
     }
 
@@ -46,36 +46,35 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 360))
-        v.addSubview(label("aun を使うための準備", size: 18, weight: .semibold, y: 316))
-        v.addSubview(label("足りないものを、ここで用意します。取得は、ボタンを押したときだけです。", size: 12, color: .secondaryLabelColor, y: 292))
+        let H: CGFloat = 300
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: H))
+        v.addSubview(label("aun の準備", size: 18, weight: .semibold, y: 252))
 
         // 声
-        v.addSubview(label("声（VOICEVOX）", size: 13, weight: .semibold, y: 252))
-        voiceStatus.frame = NSRect(x: 28, y: 228, width: 300, height: 20); voiceStatus.font = .systemFont(ofSize: 13); v.addSubview(voiceStatus)
-        voiceButton.frame = NSRect(x: 312, y: 224, width: 180, height: 28); v.addSubview(voiceButton)
-        voiceBar.frame = NSRect(x: 28, y: 208, width: 464, height: 10); voiceBar.style = .bar; voiceBar.isHidden = true; v.addSubview(voiceBar)
-        voiceNote.frame = NSRect(x: 28, y: 186, width: 464, height: 18); voiceNote.font = .systemFont(ofSize: 11); voiceNote.textColor = .secondaryLabelColor
+        v.addSubview(label("声", size: 13, weight: .semibold, y: 206))
+        voiceStatus.frame = NSRect(x: 110, y: 206, width: 220, height: 20); voiceStatus.font = .systemFont(ofSize: 13); v.addSubview(voiceStatus)
+        voiceButton.frame = NSRect(x: 340, y: 202, width: 152, height: 28); v.addSubview(voiceButton)
+        voiceBar.frame = NSRect(x: 110, y: 188, width: 382, height: 10); voiceBar.style = .bar; voiceBar.isHidden = true; v.addSubview(voiceBar)
+        voiceNote.frame = NSRect(x: 110, y: 168, width: 382, height: 16); voiceNote.font = .systemFont(ofSize: 11); voiceNote.textColor = .secondaryLabelColor
         voiceNote.lineBreakMode = .byTruncatingTail; v.addSubview(voiceNote)
 
-        // LLM
-        llmHeader.frame = NSRect(x: 28, y: 142, width: 464, height: 19); llmHeader.font = .systemFont(ofSize: 13, weight: .semibold); v.addSubview(llmHeader)
-        modelPopup.frame = NSRect(x: 176, y: 140, width: 246, height: 24); modelPopup.font = .systemFont(ofSize: 12); v.addSubview(modelPopup)
-        deleteButton.frame = NSRect(x: 428, y: 140, width: 64, height: 24); deleteButton.bezelStyle = .rounded; deleteButton.font = .systemFont(ofSize: 12); v.addSubview(deleteButton)
+        // 会話の AI
+        llmHeader.frame = NSRect(x: 28, y: 116, width: 80, height: 19); llmHeader.font = .systemFont(ofSize: 13, weight: .semibold); v.addSubview(llmHeader)
+        modelPopup.frame = NSRect(x: 106, y: 112, width: 300, height: 26); modelPopup.font = .systemFont(ofSize: 12); v.addSubview(modelPopup)
+        deleteButton.frame = NSRect(x: 414, y: 112, width: 78, height: 26); deleteButton.bezelStyle = .rounded; deleteButton.font = .systemFont(ofSize: 12); v.addSubview(deleteButton)
         act(modelPopup) { [weak self] in self?.pickModel() }
         act(deleteButton) { [weak self] in self?.deleteModel() }
-        llmStatus.frame = NSRect(x: 28, y: 118, width: 300, height: 20); llmStatus.font = .systemFont(ofSize: 13); v.addSubview(llmStatus)
-        llmButton.frame = NSRect(x: 312, y: 114, width: 180, height: 28); v.addSubview(llmButton)
-        llmBar.frame = NSRect(x: 28, y: 98, width: 464, height: 10); llmBar.style = .bar; llmBar.isHidden = true; v.addSubview(llmBar)
-        llmNote.frame = NSRect(x: 28, y: 76, width: 464, height: 18); llmNote.font = .systemFont(ofSize: 11); llmNote.textColor = .secondaryLabelColor
+        llmStatus.frame = NSRect(x: 110, y: 78, width: 220, height: 20); llmStatus.font = .systemFont(ofSize: 13); v.addSubview(llmStatus)
+        llmButton.frame = NSRect(x: 340, y: 74, width: 152, height: 28); v.addSubview(llmButton)
+        llmBar.frame = NSRect(x: 110, y: 60, width: 382, height: 10); llmBar.style = .bar; llmBar.isHidden = true; v.addSubview(llmBar)
+        llmNote.frame = NSRect(x: 110, y: 42, width: 382, height: 16); llmNote.font = .systemFont(ofSize: 11); llmNote.textColor = .secondaryLabelColor
         llmNote.lineBreakMode = .byTruncatingTail; v.addSubview(llmNote)
 
-        v.addSubview(label("マイクとカレンダーの許可は、最初に使うときに、macOS がたずねます。", size: 11, color: .secondaryLabelColor, y: 44))
-        startButton.frame = NSRect(x: 372, y: 12, width: 120, height: 30); startButton.bezelStyle = .rounded; startButton.keyEquivalent = "\r"
+        startButton.frame = NSRect(x: 392, y: 8, width: 100, height: 30); startButton.bezelStyle = .rounded; startButton.keyEquivalent = "\r"
         v.addSubview(startButton)
         act(voiceButton) { [weak self] in self?.voiceAction() }
         act(llmButton) { [weak self] in self?.llmAction() }
-        switchButton.frame = NSRect(x: 24, y: 14, width: 330, height: 24); switchButton.isBordered = false
+        switchButton.frame = NSRect(x: 24, y: 12, width: 300, height: 24); switchButton.isBordered = false
         switchButton.alignment = .left; switchButton.font = .systemFont(ofSize: 11); switchButton.contentTintColor = .linkColor
         v.addSubview(switchButton)
         act(switchButton) { [weak self] in
@@ -114,31 +113,29 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private func render() {
         // 声
         switch status.voice {
-        case .core?: voiceStatus.stringValue = "✓ 使えます（取得済みの声）"; voiceButton.isHidden = true
-        case .engine?: voiceStatus.stringValue = "✓ 使えます（VOICEVOX アプリの声）"; voiceButton.isHidden = true
+        case .core?: voiceStatus.stringValue = "✓ 使えます"; voiceButton.isHidden = true
+        case .engine?: voiceStatus.stringValue = "✓ 使えます"; voiceButton.isHidden = true
         case nil:
             voiceButton.isHidden = false
-            if voiceBusy { voiceStatus.stringValue = "取得しています…"; voiceButton.title = "中止" }
+            if voiceBusy { voiceStatus.stringValue = "取得中…"; voiceButton.title = "中止" }
             else if FileManager.default.fileExists(atPath: "/Applications/VOICEVOX.app") {
-                voiceStatus.stringValue = "VOICEVOX アプリが入っています"; voiceButton.title = "VOICEVOX を起動"
-                voiceNote.stringValue = "起動すると、その声を使います。使わない場合は、声を取得することもできます。"
-            } else { voiceStatus.stringValue = "声がありません"; voiceButton.title = "声を取得（約\(VoicevoxInstaller.approxSizeMB)MB）" }
+                voiceStatus.stringValue = "VOICEVOX が入っています"; voiceButton.title = "起動する"
+                            } else { voiceStatus.stringValue = "まだありません"; voiceButton.title = "取得（約\(VoicevoxInstaller.approxSizeMB)MB）" }
         }
         // LLM
-        llmHeader.stringValue = Prefs.useLlama ? "頭脳（aun の LLM）" : "頭脳（Ollama とモデル）"
+        llmHeader.stringValue = "会話"
         renderModelPicker()
-        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす"
+        switchButton.title = Prefs.useLlama ? "Ollama を使う" : "aun 内蔵を使う"
         if Prefs.useLlama {
             let m = Prefs.llamaModel
-            if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(m.label)）"; llmButton.isHidden = true }
+            if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます"; llmButton.isHidden = true }
             else {
                 llmButton.isHidden = false
-                if llmBusy { llmStatus.stringValue = "取得しています…"; llmButton.title = "中止" }
+                if llmBusy { llmStatus.stringValue = "取得中…"; llmButton.title = "中止" }
                 else {
-                    llmStatus.stringValue = "aun の LLM がありません"
+                    llmStatus.stringValue = "まだありません"
                     let mb = (status.ollamaRunning ? 0 : Double(LlamaRuntime.approxRuntimeMB)) + (status.modelInstalled ? 0 : m.sizeGB * 1024)
                     llmButton.title = "取得（約\(mb >= 1024 ? String(format: "%.1fGB", mb / 1024) : String(format: "%.0fMB", mb))）"
-                    llmNote.stringValue = "この Mac のおすすめは \(LlamaRuntime.recommended().label) です。"
                 }
             }
         } else {
@@ -146,15 +143,15 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(model)）"; llmButton.isHidden = true }
             else {
                 llmButton.isHidden = false
-                if llmBusy { llmStatus.stringValue = "モデルを取得しています…"; llmButton.title = "中止" }
+                if llmBusy { llmStatus.stringValue = "取得中…"; llmButton.title = "中止" }
                 else if !status.ollamaRunning {
                     if OllamaSetup.isInstalled { llmStatus.stringValue = "Ollama が動いていません"; llmButton.title = "Ollama を起動" }
                     else { llmStatus.stringValue = "Ollama がありません"; llmButton.title = "Ollama を入手" }
                 } else {
-                    llmStatus.stringValue = "モデル（\(model)）がありません"
-                    llmButton.title = "モデルを取得（約\(String(format: "%.1f", model == rec.name ? rec.sizeGB : 5.2))GB）"
+                    llmStatus.stringValue = "モデルがありません"
+                    llmButton.title = "取得（約\(String(format: "%.1f", model == rec.name ? rec.sizeGB : 5.2))GB）"
                 }
-                if !llmBusy { llmNote.stringValue = "この Mac のおすすめは \(rec.name)（約\(String(format: "%.1f", rec.sizeGB))GB）です。" }
+                
             }
         }
         startButton.isEnabled = status.ready
@@ -200,7 +197,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         if voiceBusy { installer?.cancel(); return }
         if status.voice == nil, FileManager.default.fileExists(atPath: "/Applications/VOICEVOX.app") {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/VOICEVOX.app"))
-            voiceNote.stringValue = "VOICEVOX が起動するのを待っています…"
+            voiceNote.stringValue = "起動を待っています…"
             return
         }
         voiceBusy = true; voiceBar.isHidden = false; voiceBar.isIndeterminate = true; voiceBar.startAnimation(nil); render()
@@ -237,8 +234,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         if llmBusy { pullTask?.cancel(); return }
         if Prefs.useLlama { llamaAction(); return }
         if !status.ollamaRunning {
-            if OllamaSetup.isInstalled { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Ollama.app")); llmNote.stringValue = "Ollama が起動するのを待っています…" }
-            else { NSWorkspace.shared.open(OllamaSetup.downloadPage); llmNote.stringValue = "入れたら、この画面に戻ってください。自動で見つけます。" }
+            if OllamaSetup.isInstalled { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Ollama.app")); llmNote.stringValue = "起動を待っています…" }
+            else { NSWorkspace.shared.open(OllamaSetup.downloadPage); llmNote.stringValue = "入れたら、ここに戻ってください" }
             return
         }
         llmBusy = true; llmBar.isHidden = false; llmBar.isIndeterminate = false; llmBar.minValue = 0; llmBar.maxValue = 1; llmBar.doubleValue = 0; render()

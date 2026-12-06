@@ -137,7 +137,23 @@ final class PetPresence: NSObject {
     private var charW: Double { Double(window.charFrame.width) }
     private var charH: Double { Double(window.charFrame.height) }
     private var padX: Double { Double(window.padX) }
-    private var screenFrame: NSRect { (window.screen ?? NSScreen.main)?.frame ?? .zero }
+    /// キャラの「いつもの場所」がある画面。動いている間に、窓が隣の画面に入っても、変わらない。
+    private var homeScreen: NSScreen? {
+        let c = NSPoint(x: home.x + window.frame.width / 2, y: home.y + window.frame.height / 2)
+        return NSScreen.screens.first { $0.frame.contains(c) } ?? window.screen ?? NSScreen.main
+    }
+    private var screenFrame: NSRect { homeScreen?.frame ?? .zero }
+    /// `s` 側（+1: 右、-1: 左）に、隣の画面があるか（あると、画面の外へ出たつもりが、隣に見えてしまう）。
+    private func hasNeighbor(_ s: CGFloat) -> Bool {
+        let f = screenFrame, y0 = home.y, y1 = home.y + window.frame.height
+        return NSScreen.screens.contains { sc in
+            let g = sc.frame
+            guard g != f, g.maxY > y0, g.minY < y1 else { return false }
+            return s > 0 ? g.minX >= f.maxX - 2 : g.maxX <= f.minX + 2
+        }
+    }
+    /// 横から出入りできる端があるか。
+    private var canUseSide: Bool { !(hasNeighbor(1) && hasNeighbor(-1)) }
 
     /// 歩く（ぴょこぴょこ進む）: 弾み、左右の揺れ、進む向きへの前傾、着地の沈み込みと、踏み切りの溜め。
     /// 沈み込みは、足が着く瞬間（歩の境目）を山にして、前後へなめらかに広げる（急に変わらない）。
@@ -208,7 +224,8 @@ final class PetPresence: NSObject {
     }
 
     private var side: CGFloat {             // 近いほうの画面の端（+1: 右、-1: 左）
-        window.frame.midX > screenFrame.midX ? 1 : -1
+        let near: CGFloat = window.frame.midX > screenFrame.midX ? 1 : -1
+        return hasNeighbor(near) && !hasNeighbor(-near) ? -near : near          // 隣の画面がある側は避ける
     }
     private func offX(_ s: CGFloat) -> Double {
         Double(s > 0 ? screenFrame.maxX + 4 : screenFrame.minX - window.frame.width - 4)
@@ -326,7 +343,7 @@ final class PetPresence: NSObject {
             return
         }
         let r = Int.random(in: 0..<100)
-        let style = forced ?? choose([(.enterWalk, 50, EnterStyle.walk), (.enterPeekWalk, 25, .peekWalk), (.enterPop, 25, .pop)]) ?? .walk
+        let style = !canUseSide ? EnterStyle.pop : forced ?? choose([(.enterWalk, 50, EnterStyle.walk), (.enterPeekWalk, 25, .peekWalk), (.enterPop, 25, .pop)]) ?? .walk
         switch style {
         case .walk:                                         // 歩いて入ってくる
             prepare(x: offX(s), y: hy)
@@ -361,7 +378,7 @@ final class PetPresence: NSObject {
         let bow = Phase(Tune.bow, start: { [self] in view.set(emotion: .happy); view.armGesture(.hand, hold: 1.25) }) { u in
             Frame(x: hx, y: hy, sy: 1 - Tune.bowDepth * sin(.pi * u))                  // 片手を挙げて、会釈
         }
-        let style = forced ?? choose([(.exitWalk, 60, ExitStyle.walk), (.exitFade, 40, .fade)]) ?? .walk
+        let style = !canUseSide ? ExitStyle.fade : forced ?? choose([(.exitWalk, 60, ExitStyle.walk), (.exitFade, 40, .fade)]) ?? .walk
         let done = { [self] in finishHidden(); notifyDone() }
         switch style {
         case .walk:                                         // 歩いて出ていく
@@ -398,8 +415,11 @@ final class PetPresence: NSObject {
         if let v = choose([(.peekSide, 35, Visit.side), (.peekBottom, 20, .bottom), (.peekDouble, 15, .doubleTake), (.peekCross, 15, .cross), (.peekFull, 15, .full)]) { peek(v) }
     }
 
-    func peek(_ v: Visit) {
+    func peek(_ requested: Visit) {
         guard !isShown else { return }
+        // 隣の画面があると、端から出入りすると隣に見える。横切るのは、両側とも空いているときだけ
+        var v = requested
+        if !canUseSide || (v == .cross && (hasNeighbor(1) || hasNeighbor(-1))) { v = .bottom }
         if v == .full { visit(); return }
         let s = side, hx = Double(home.x), hy = Double(home.y)
         isPeeking = true
