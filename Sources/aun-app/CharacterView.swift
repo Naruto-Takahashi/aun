@@ -517,18 +517,28 @@ final class CharacterView: NSView {
 
     // MARK: 入力（クリックで話す、ドラッグで移動）
 
-    private var dragOrigin: NSPoint?
+    private var downAt = NSPoint.zero          // 押した位置（画面の座標。キャラが動いていても、ずれない）
+    private var grab = NSPoint.zero            // つかんだ位置の、ウィンドウの左下からの差
     private var moved = false
+    /// ドラッグが始まった（動きの途中なら、動きを止めて、つかめるようにする）。
+    var onDragBegan: (() -> Void)?
+    /// 手を離した。
+    var onDragEnded: (() -> Void)?
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { dragOrigin = event.locationInWindow; moved = false }
+    override func mouseDown(with event: NSEvent) { downAt = NSEvent.mouseLocation; moved = false }
     override func mouseDragged(with event: NSEvent) {
-        guard let o = dragOrigin, let w = window else { return }
+        guard let w = window else { return }
         let p = NSEvent.mouseLocation
-        if abs(event.locationInWindow.x - o.x) + abs(event.locationInWindow.y - o.y) > 3 { moved = true }
-        if moved { w.setFrameOrigin(NSPoint(x: p.x - o.x, y: p.y - o.y)) }
+        if !moved {
+            guard hypot(p.x - downAt.x, p.y - downAt.y) > 3 else { return }
+            moved = true
+            onDragBegan?()                                  // 動きの途中なら、ここで止める
+            grab = NSPoint(x: p.x - w.frame.origin.x, y: p.y - w.frame.origin.y)
+        }
+        w.setFrameOrigin(NSPoint(x: p.x - grab.x, y: p.y - grab.y))
     }
-    override func mouseUp(with event: NSEvent) { if !moved { onClick?() } }
+    override func mouseUp(with event: NSEvent) { if moved { onDragEnded?() } else { onClick?() } }
     override func rightMouseDown(with event: NSEvent) { onContextMenu?(event) }
 
     // MARK: 検証用
