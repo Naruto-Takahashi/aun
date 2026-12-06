@@ -8,3 +8,41 @@ import Testing
         #expect(SwitchBotClient.sign(token: "tok", secret: "sec", t: "1700000000000", nonce: "nonce1") == "51vsRDiRV/73XM/0aAHUrbRxXSu0n2svsB6JURP3bXc=")
     }
 }
+
+@Suite struct HomeRouterTests {
+    typealias D = SwitchBotClient.Device
+    let devs = [
+        D(id: "f1", name: "フロアランプ", type: "Plug Mini (JP)", infrared: false),
+        D(id: "d1", name: "デスクランプ", type: "Plug Mini (JP)", infrared: false),
+        D(id: "h1", name: "ハブミニ", type: "Hub Mini", infrared: false),
+        D(id: "l1", name: "ライト", type: "DIY Light", infrared: true),
+        D(id: "a1", name: "エアコン", type: "Air Conditioner", infrared: true),
+        D(id: "t1", name: "ヒーター", type: "DIY Water Heater", infrared: true),
+    ]
+    @Test("機器の名前を言えば、その機器だけ") func t1() {
+        #expect(HomeRouter.match("デスクランプつけて", devices: devs) == .init(command: "turnOn", targets: [devs[1]]))
+        #expect(HomeRouter.match("フロアランプを消して", devices: devs)?.targets.map(\.id) == ["f1"])
+    }
+    @Test("「ランプ」だけなら、ランプの全部") func t2() {
+        #expect(HomeRouter.match("ランプ消して", devices: devs)?.targets.map(\.id) == ["f1", "d1"])
+    }
+    @Test("「電気」「照明」は、ライト") func t3() {
+        #expect(HomeRouter.match("電気つけて", devices: devs)?.targets.map(\.id) == ["l1"])
+        #expect(HomeRouter.match("照明を消して", devices: devs)?.command == "turnOff")
+    }
+    @Test("表記のゆれ（ひらがな・全角）を吸収する") func t4() {
+        #expect(HomeRouter.match("でぃすく らんぷ つけて".replacingOccurrences(of: "でぃすく", with: "デスク"), devices: devs)?.targets.map(\.id) == ["d1"])
+        #expect(HomeRouter.match("ふろあらんぷをけして", devices: devs)?.targets.map(\.id) == ["f1"])
+    }
+    @Test("エアコン・ヒーター・ハブは、声では動かさない") func t5() {
+        #expect(HomeRouter.match("エアコンつけて", devices: devs) == nil)
+        #expect(HomeRouter.match("ヒーター消して", devices: devs) == nil)
+        #expect(HomeRouter.match("ハブミニつけて", devices: devs) == nil)
+    }
+    @Test("つけるか消すかが決まらない、または機器の名前がない発話は、対象外") func t6() {
+        #expect(HomeRouter.match("ランプ", devices: devs) == nil)
+        #expect(HomeRouter.match("ランプをつけて消して", devices: devs) == nil)
+        #expect(HomeRouter.match("明日の予定を消して", devices: devs) == nil)
+        #expect(HomeRouter.match("こんにちは", devices: devs) == nil)
+    }
+}
