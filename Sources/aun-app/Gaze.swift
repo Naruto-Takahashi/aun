@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 final class GazeTracker {
     enum Tune {
-        static let maxX: CGFloat = 7          // 黒目が横へ寄る量（キャンバス上の点）
+        static let maxX: CGFloat = 8          // 黒目が横へ寄る量（キャンバス上の点）
         static let maxY: CGFloat = 2.5        // 縦は、白目が狭いので小さく
         static let reach: CGFloat = 350       // この距離で、ほぼ最大まで寄る
         static let dead: CGFloat = 40         // 目の近くは、まっすぐ見る
