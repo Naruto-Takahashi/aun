@@ -79,6 +79,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let titles: [(String, String)] = [("表示", "textformat.size"), ("出入り", "arrow.left.and.right"), ("動き", "figure.walk"), ("予定", "calendar"), ("その他", "gearshape")]
     private var targets: [ClosureTarget] = []
     private var setup: SetupWindow?
+    private var form: Form?          // ページを切り替えたあとも、ボタンの受け手を生かしておく（手放すと、押しても効かなくなる）
 
     init(owner: SettingsMenu) {
         o = owner
@@ -124,7 +125,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             b.attributedTitle = NSAttributedString(string: "  " + titles[k].0, attributes: [.foregroundColor: k == i ? NSColor.white : NSColor.labelColor, .font: NSFont.systemFont(ofSize: 13)])
         }
         host.subviews.forEach { $0.removeFromSuperview() }
-        let f = Form()
+        let f = Form(); form = f
         switch i {
         case 0: display(f)
         case 1: comings(f)
