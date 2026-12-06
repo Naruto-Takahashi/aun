@@ -59,6 +59,12 @@ import Testing
         #expect(TimerRouter.match("5分タイマー") == .set(seconds: 300, deviceText: nil))
         #expect(TimerRouter.match("タイマー３分お願い") == .set(seconds: 180, deviceText: nil))
         #expect(TimerRouter.match("30分後にランプ消して") == .set(seconds: 1800, deviceText: "ランプ消して"))
+        #expect(TimerRouter.match("3分経ったら教えて") == .set(seconds: 180, deviceText: nil))
+        #expect(TimerRouter.match("3分後に知らせてね") == .set(seconds: 180, deviceText: nil))
+        #expect(TimerRouter.match("30秒フロアランプつけて") == .set(seconds: 30, deviceText: "フロアランプつけて"))
+        #expect(TimerRouter.match("1分半後に電気消して") == .set(seconds: 90, deviceText: "電気消して"))
+        #expect(TimerRouter.match("30分間つけて") == nil)
+        #expect(TimerRouter.match("5分で着く？") == nil)
         #expect(TimerRouter.match("タイマー止めて") == .cancel)
         #expect(TimerRouter.match("タイマーあと何分？") == .remaining)
     }
