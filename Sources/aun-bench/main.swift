@@ -44,6 +44,10 @@ case "backend-compare":      // backend-compare <ollama のモデル> <gguf の�
     let a = Array(CommandLine.arguments.dropFirst(2))
     guard a.count == 2 else { print("backend-compare <ollama のモデル> <gguf のパス>"); break }
     try await benchBackendCompare(ollamaModel: a[0], gguf: URL(fileURLWithPath: a[1]))
+case "memory-smoke": try await benchMemorySmoke(model: CommandLine.arguments.dropFirst(2).first ?? "qwen3:4b-instruct-2507-q4_K_M")
+case "tool-smoke":      // tool-smoke <gguf のパス>
+    guard let p = CommandLine.arguments.dropFirst(2).first else { print("tool-smoke <gguf のパス>"); break }
+    try await benchToolSmoke(gguf: URL(fileURLWithPath: p))
 case "stt-sa": try await benchSpeechAnalyzer(files: Array(CommandLine.arguments.dropFirst(2)))
 case "llm-ollama": try await benchOllama(model: CommandLine.arguments.dropFirst(2).first ?? "qwen3:4b-instruct-2507-q4_K_M")
 case "struct-ollama":

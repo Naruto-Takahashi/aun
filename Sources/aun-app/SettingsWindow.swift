@@ -203,6 +203,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let su = SetupWindow(model: Prefs.llmModel) { relaunchApp() }
             self.setup = su; su.show()
         }
+        f.header("会話の記憶")
+        f.note("前の会話を覚えて、続きの話ができます。この Mac の中にだけ保存します。")
+        f.button("記憶を消す") { [o] in o.engine.memory.forget() }
         f.header("終了")
         f.button("aun を終了") { NSApp.terminate(nil) }
     }
