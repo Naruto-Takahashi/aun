@@ -46,3 +46,58 @@ import Testing
         #expect(HomeRouter.match("こんにちは", devices: devs) == nil)
     }
 }
+
+@Suite struct TimerRouterTests {
+    @Test("長さの読み取り") func t1() {
+        #expect(TimerRouter.duration(in: "5分") == 300)
+        #expect(TimerRouter.duration(in: "1時間半") == 5400)
+        #expect(TimerRouter.duration(in: "1時間30分") == 5400)
+        #expect(TimerRouter.duration(in: "90秒") == 90)
+        #expect(TimerRouter.duration(in: "こんにちは") == nil)
+    }
+    @Test("タイマーの依頼") func t2() {
+        #expect(TimerRouter.match("5分タイマー") == .set(seconds: 300, deviceText: nil))
+        #expect(TimerRouter.match("タイマー３分お願い") == .set(seconds: 180, deviceText: nil))
+        #expect(TimerRouter.match("30分後にランプ消して") == .set(seconds: 1800, deviceText: "ランプ消して"))
+        #expect(TimerRouter.match("タイマー止めて") == .cancel)
+        #expect(TimerRouter.match("タイマーあと何分？") == .remaining)
+    }
+    @Test("関係のない発話は拾わない") func t3() {
+        #expect(TimerRouter.match("こんにちは") == nil)
+        #expect(TimerRouter.match("5分だけ休もうかな") == nil)
+    }
+    @Test("声で言いやすい形") func t4() {
+        #expect(TimerRouter.say(90) == "1分30秒")
+        #expect(TimerRouter.say(3600) == "1時間")
+    }
+}
+
+@Suite struct TimerServiceTests {
+    @Test("保存して、起動し直しても残る。時刻を過ぎて 1 分以上たったものは捨てる") func t1() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aun-timers-\(UUID().uuidString)/t.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let home = HomeControl(client: nil, useKeychain: false, cacheURL: nil)
+        let svc = TimerService(url: url, home: home)
+        _ = await svc.handle("5分タイマー")
+        let again = TimerService(url: url, home: home)
+        #expect(await again.handle("タイマーあと何分") != nil)
+        let reply = await again.handle("タイマーあと何分？")
+        #expect(reply?.contains("あと") == true)
+        _ = await again.handle("タイマー止めて")
+        #expect(await TimerService(url: url, home: home).handle("タイマーあと何分？")?.contains("ありません") == true)
+    }
+    @Test("鳴ったら、知らせる") func t2() async throws {
+        let svc = TimerService(url: nil, home: HomeControl(client: nil, useKeychain: false, cacheURL: nil))
+        let box = Box()
+        await svc.setNotify { box.set($0) }
+        _ = await svc.handle("1秒タイマー")
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(box.value?.contains("1秒たちました") == true)
+    }
+}
+
+private final class Box: @unchecked Sendable {
+    private let l = NSLock(); private var v: String?
+    func set(_ s: String) { l.withLock { v = s } }
+    var value: String? { l.withLock { v } }
+}

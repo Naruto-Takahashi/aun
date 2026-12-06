@@ -28,6 +28,8 @@ public final class TalkEngine: @unchecked Sendable {
     public let useAizuchi: Bool
     /// 家電の入り切り（SwitchBot）。認証情報がなければ、何もしない。
     public let home = HomeControl()
+    /// タイマー（時間が来たら、声で知らせる。家電の操作つきもある）。
+    public let timers: TimerService
     public private(set) var state = State.idle { didSet { AunLog.write("state: \(oldValue) → \(state)"); onState?(state) } }
 
     private let mic = MicCapture()
@@ -47,6 +49,7 @@ public final class TalkEngine: @unchecked Sendable {
         schedule = EventKitSchedule(preferredCalendar: calendar)
         self.llm = llm ?? OllamaChat(model: model)
         self.useAizuchi = useAizuchi
+        timers = TimerService(home: home)
     }
 
     public func setup() async throws {
@@ -58,6 +61,8 @@ public final class TalkEngine: @unchecked Sendable {
         if useAizuchi {
             for c in AizuchiPicker.all { if let r = try? await tts.synthesize(c.phrase, style: c.emotion.voiceStyle) { aizuchi[c.key] = r } }
         }
+        await timers.setNotify { [weak self] text in self?.announceWhenIdle(text) }
+        await timers.resume()
         _ = await schedule.requestAccess()      // 初回はカレンダーの許可ダイアログが出る。断られても、予定以外は使える
         try player.start()
     }
@@ -134,6 +139,24 @@ public final class TalkEngine: @unchecked Sendable {
         return true
     }
 
+    /// 文字で話しかける（確認用）。話し中・応答中は何もしない。
+    @discardableResult
+    public func ask(_ text: String) -> Bool {
+        guard state == .idle else { return false }
+        respond(to: text)
+        return true
+    }
+
+    /// 話し中・応答中なら、終わるまで待って（最大 1 分）、声をかける。
+    private func announceWhenIdle(_ text: String) {
+        Task { [weak self] in
+            for _ in 0..<30 {
+                if self?.announce(text) == true { return }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
     private func respond(to text: String, preset: String? = nil) {
         state = .responding
         if preset == nil { memory.append(role: "user", content: text) }
@@ -150,6 +173,7 @@ public final class TalkEngine: @unchecked Sendable {
                 let routed: String?
                 if let preset { routed = preset }
                 else if let added = await self.addFlow.handle(text, onWorking: { sourceCont.yield("[通常]確認しますね。") }) { routed = added }
+                else if let t = await self.timers.handle(text) { routed = t }        // 「30 分後にランプ消して」は、家電より先に見る
                 else if let h = await self.home.handle(text) { routed = h }
                 else { routed = await self.router.answer(to: text, source: self.schedule) }
                 AunLog.write("route: \(routed.map { "答え「\($0)」" } ?? "LLM")")
