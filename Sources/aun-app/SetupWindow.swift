@@ -19,6 +19,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private let llmButton = NSButton(title: "", target: nil, action: nil)
     private let llmBar = NSProgressIndicator()
     private let llmNote = NSTextField(labelWithString: "")
+    private let modelPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let deleteButton = NSButton(title: "削除", target: nil, action: nil)
     private let startButton = NSButton(title: "はじめる", target: nil, action: nil)
     private let switchButton = NSButton(title: "", target: nil, action: nil)
     private var targets: [ClosureTarget] = []
@@ -58,6 +60,10 @@ final class SetupWindow: NSObject, NSWindowDelegate {
 
         // LLM
         llmHeader.frame = NSRect(x: 28, y: 142, width: 464, height: 19); llmHeader.font = .systemFont(ofSize: 13, weight: .semibold); v.addSubview(llmHeader)
+        modelPopup.frame = NSRect(x: 176, y: 140, width: 246, height: 24); modelPopup.font = .systemFont(ofSize: 12); v.addSubview(modelPopup)
+        deleteButton.frame = NSRect(x: 428, y: 140, width: 64, height: 24); deleteButton.bezelStyle = .rounded; deleteButton.font = .systemFont(ofSize: 12); v.addSubview(deleteButton)
+        act(modelPopup) { [weak self] in self?.pickModel() }
+        act(deleteButton) { [weak self] in self?.deleteModel() }
         llmStatus.frame = NSRect(x: 28, y: 118, width: 300, height: 20); llmStatus.font = .systemFont(ofSize: 13); v.addSubview(llmStatus)
         llmButton.frame = NSRect(x: 312, y: 114, width: 180, height: 28); v.addSubview(llmButton)
         llmBar.frame = NSRect(x: 28, y: 98, width: 464, height: 10); llmBar.style = .bar; llmBar.isHidden = true; v.addSubview(llmBar)
@@ -120,6 +126,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
         // LLM
         llmHeader.stringValue = Prefs.useLlama ? "頭脳（aun の LLM）" : "頭脳（Ollama とモデル）"
+        renderModelPicker()
         switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす"
         if Prefs.useLlama {
             let m = Prefs.llamaModel
@@ -152,6 +159,39 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
         startButton.isEnabled = status.ready
         if quitIfNotReady && status.ready && !voiceBusy && !llmBusy { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if self?.status.ready == true { self?.finish() } } }   // 初回の起動で、用意ができたら、そのまま始める
+    }
+
+    // MARK: モデルの選び方
+
+    private func renderModelPicker() {
+        let show = Prefs.useLlama
+        modelPopup.isHidden = !show; deleteButton.isHidden = !show
+        guard show else { return }
+        let titles = LlamaRuntime.models.map { "\($0.label)\(LlamaRuntime.modelInstalled($0) ? " ✓" : "")" }
+        if titles != modelPopup.itemTitles {          // 2 秒ごとの更新で、開いている一覧を壊さない
+            modelPopup.removeAllItems(); modelPopup.addItems(withTitles: titles)
+        }
+        modelPopup.selectItem(at: LlamaRuntime.models.firstIndex(of: Prefs.llamaModel) ?? 0)
+        modelPopup.isEnabled = !llmBusy
+        deleteButton.isEnabled = !llmBusy && LlamaRuntime.modelInstalled(Prefs.llamaModel)
+    }
+
+    private func pickModel() {
+        let i = modelPopup.indexOfSelectedItem
+        guard LlamaRuntime.models.indices.contains(i) else { return }
+        Prefs.llamaModelID = LlamaRuntime.models[i].id
+        llmNote.stringValue = ""; refresh()
+    }
+
+    private func deleteModel() {
+        let m = Prefs.llamaModel
+        let a = NSAlert()
+        a.messageText = "\(m.label) を削除しますか？"
+        a.informativeText = "約\(String(format: "%.1f", m.sizeGB))GB を空けます。また使うときは、取得し直します。"
+        a.addButton(withTitle: "削除"); a.addButton(withTitle: "やめる")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        try? FileManager.default.removeItem(at: LlamaRuntime.modelURL(m))
+        refresh()
     }
 
     // MARK: 声
