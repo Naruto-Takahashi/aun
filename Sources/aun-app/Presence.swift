@@ -198,11 +198,13 @@ final class PetPresence: NSObject {
     }
 
     /// 隠れた状態に戻す。
+    /// 先に透明にしてから隠す（隠す操作は、すぐには効かない。そのあいだに、姿勢や位置を戻すと、一瞬、元の姿が見えて、ピカッとする）。
+    /// 位置と透明度は、次に出すとき（`prepare`）に戻る。
     private func finishHidden() {
         isShown = false; isExiting = false; isPeeking = false
+        window.alphaValue = 0
         window.orderOut(nil)
-        window.alphaValue = 1; view.setPose(); view.settleHair(); view.set(emotion: .neutral)
-        window.setFrameOrigin(home)
+        view.setPose(); view.settleHair(); view.set(emotion: .neutral)
     }
 
     private var side: CGFloat {             // 近いほうの画面の端（+1: 右、-1: 左）

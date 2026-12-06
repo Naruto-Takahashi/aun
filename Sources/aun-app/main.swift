@@ -102,7 +102,7 @@ if let screen = NSScreen.main {
     let f = screen.visibleFrame
     window.setFrameOrigin(NSPoint(x: f.maxX - 24 - window.padX - view.frame.width, y: f.minY))
 }
-window.orderFrontRegardless()
+if !Prefs.autoHide || args.contains("--demo") { window.orderFrontRegardless() }      // 「使わないときは引っ込む」なら、最初から出さない（出してから隠すと、起動時に一瞬ちらつく）
 view.startIdle()
 
 nonisolated(unsafe) var setupKeeper: AnyObject?
