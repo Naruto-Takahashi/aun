@@ -84,6 +84,7 @@ if let screen = NSScreen.main {
 window.orderFrontRegardless()
 view.startIdle()
 
+nonisolated(unsafe) var setupKeeper: AnyObject?
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
 let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
@@ -123,9 +124,42 @@ if args.contains("--demo") {
 /// 画面の操作は main アクターで行う（エンジンの通知は、どのスレッドからも来る）。
 @Sendable func ui(_ f: @escaping @MainActor @Sendable () -> Void) { DispatchQueue.main.async { MainActor.assumeIsolated { f() } } }
 
-if !args.contains("--demo") {
+/// 声か LLM が足りなければ、キャラを出さずに、セットアップの画面を出す。
+let chosenModel = opt("--model") ?? Prefs.llmModel
+let voiceFound: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)? = {
+    let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var r: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)?
+    Task { r = await VoiceDiscovery.discover(); sem.signal() }; sem.wait(); return r
+}()
+let setupNeeded: Bool = {
+    if args.contains("--demo") { return false }
+    if args.contains("--setup") { return true }
+    if voiceFound == nil { return true }
+    let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var ok = false
+    Task {
+        // ログイン時の起動などで、Ollama より先に立ち上がったときは、少し待つ
+        for attempt in 0..<12 {
+            var st = Prefs.useLlama ? await SetupStatus.check(llama: Prefs.llamaModel) : await SetupStatus.check(model: chosenModel)
+            st.voice = voiceFound?.kind; ok = st.ready
+            if ok || Prefs.useLlama || !OllamaSetup.isInstalled || st.ollamaRunning || voiceFound == nil { break }
+            if attempt < 11 { try? await Task.sleep(for: .seconds(1)) }
+        }
+        sem.signal()
+    }; sem.wait(); return !ok
+}()
+
+if setupNeeded {
+    window.orderOut(nil)
+    MainActor.assumeIsolated {
+        let su = SetupWindow(model: chosenModel) { relaunchApp() }
+        su.quitIfNotReady = !args.contains("--setup")       // --setup は、画面の確認用（自動で閉じない）
+        nonisolated(unsafe) let keep = su; setupKeeper = keep
+        su.show()
+        if let out = opt("--setup-snapshot") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { su.snapshot(to: URL(fileURLWithPath: out)); exit(0) } }
+    }
+} else if !args.contains("--demo") {
     // 会話: キャラをクリックして話しかける（もう一度クリックで送信、応答中のクリックは割り込み）
-    let engine = TalkEngine(model: opt("--model") ?? "qwen3:8b", useAizuchi: !args.contains("--no-aizuchi"),
+    let llamaChat: LlamaServerChat? = Prefs.useLlama ? LlamaServerChat(modelName: Prefs.llamaModel.label, modelPath: LlamaRuntime.modelURL(Prefs.llamaModel)) : nil
+    let engine = TalkEngine(model: chosenModel, tts: voiceFound!.backend, llm: llamaChat, useAizuchi: !args.contains("--no-aizuchi"),
                             calendar: opt("--calendar") ?? ProcessInfo.processInfo.environment["AUN_CALENDAR"] ?? Prefs.calendar.flatMap { $0.isEmpty ? nil : $0 })
     engine.onState = { st in ui {
         view.setListening(st == .listening)
@@ -144,6 +178,7 @@ if !args.contains("--demo") {
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
     view.onClick = { Task { await engine.toggle() } }
+    NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in llamaChat?.stop() }       // 同梱の llama-server も止める
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
     // 右クリックで、大きさ・吹き出し・リマインド・書き込み先を変えるメニュー
@@ -172,10 +207,7 @@ if !args.contains("--demo") {
             exit(1)
         }
         reminders.start()
-        if args.contains("--peek-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(12)); await MainActor.run { presence.previewPeek() } } }
         if let i = args.firstIndex(of: "--settings") { let pg = i + 1 < args.count ? Int(args[i + 1]) ?? 0 : 0; try? await Task.sleep(for: .seconds(2)); await MainActor.run { settingsMenu.openSettings(page: pg) } }
-        if args.contains("--showcase") { try? await Task.sleep(for: .seconds(3)); await MainActor.run { presence.showcase() } }
-        if args.contains("--motion-test") { for _ in 0..<40 { try? await Task.sleep(for: .seconds(6)); await MainActor.run { presence.preview() } } }   // 登場・退場の動きの確認用
         if let a = opt("--announce") { try? await Task.sleep(for: .seconds(1)); engine.announce("[通常]" + a) }   // 声かけの確認用: 起動時に 1 度だけ言う
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
     }

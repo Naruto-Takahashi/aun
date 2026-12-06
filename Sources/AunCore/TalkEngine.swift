@@ -16,15 +16,15 @@ public final class TalkEngine: @unchecked Sendable {
     public var onTiming: (@Sendable (String) -> Void)?
     public var onInterrupt: (@Sendable () -> Void)?
 
-    public let llm: OllamaChat
+    public let llm: any LanguageModel
     /// 声の合成。VOICEVOX Core が見つかれば C API 直結、なければ localhost の TTS サーバー（scripts/tts_server.sh）。
-    public let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
+    public let tts: SpeechBackend
     public let player = AudioPlayer()
     /// 予定の読み出し（EventKit）。定型の依頼は Router が LLM を通さずに答える。
     public let schedule: EventKitSchedule
     private let router = ScheduleRouter()
     /// 予定の追加（抜き出し → 復唱 → 「はい」で書き込み）。
-    public private(set) lazy var addFlow = EventAddFlow(extractor: OllamaEventExtractor(model: llm.model), sink: schedule)
+    public private(set) lazy var addFlow = EventAddFlow(extractor: LLMEventExtractor(llm: llm), sink: schedule)
     public let useAizuchi: Bool
     public private(set) var state = State.idle { didSet { AunLog.write("state: \(oldValue) → \(state)"); onState?(state) } }
 
@@ -39,9 +39,10 @@ public final class TalkEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var played: [String] = []
 
-    public init(model: String, useAizuchi: Bool = true, calendar: String? = nil) {
+    public init(model: String, tts: SpeechBackend, llm: (any LanguageModel)? = nil, useAizuchi: Bool = true, calendar: String? = nil) {
+        self.tts = tts
         schedule = EventKitSchedule(preferredCalendar: calendar)
-        llm = OllamaChat(model: model)
+        self.llm = llm ?? OllamaChat(model: model)
         self.useAizuchi = useAizuchi
     }
 

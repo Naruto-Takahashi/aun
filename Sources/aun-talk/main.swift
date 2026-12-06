@@ -8,7 +8,7 @@ import Foundation
 let args = CommandLine.arguments.dropFirst()
 func opt(_ name: String) -> String? { args.drop(while: { $0 != name }).dropFirst().first }
 
-let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", useAizuchi: !args.contains("--no-aizuchi"))
+let engine = TalkEngine(model: opt("--model") ?? "qwen3:4b-instruct-2507-q4_K_M", tts: await VoiceDiscovery.discover()?.backend ?? VoicevoxClient(), useAizuchi: !args.contains("--no-aizuchi"))
 engine.onState = { if $0 == .listening { print("🎙  聞いています…（もう一度 Enter で送信）") } }
 engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
 engine.onEmotion = { print("  （表情: \($0.rawValue)）") }

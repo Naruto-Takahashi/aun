@@ -88,18 +88,22 @@ public final class VoicevoxNative: @unchecked Sendable, SpeechBackend {
         guard loaded else { throw Failure.notFound("WhiteCUL の声モデル（models/vvms）") }
     }
 
-    /// 既定の置き場（環境変数 AUN_VOICEVOX、アプリの Resources、カレントから親へたどった models/voicevox_core）から作る。
-    public static func discover() -> VoicevoxNative? {
+    /// 既定の置き場（環境変数 AUN_VOICEVOX、aun が取得した Application Support、アプリの Resources、カレントから親へたどった models/voicevox_core）から作る。
+    /// 声の置き場の候補のうち、C API が置いてあるもの（読み込みはしない）。
+    public static func findRoot() -> URL? {
         let fm = FileManager.default
         var cands: [URL] = []
         if let e = ProcessInfo.processInfo.environment["AUN_VOICEVOX"] { cands.append(URL(fileURLWithPath: e)) }
+        cands.append(AppPaths.voicevox)                       // aun が取得した声
         if let r = Bundle.main.resourceURL { cands.append(r.appendingPathComponent("voicevox_core")) }
         var dir = URL(fileURLWithPath: fm.currentDirectoryPath)
         for _ in 0..<6 { cands.append(dir.appendingPathComponent("models/voicevox_core")); dir.deleteLastPathComponent() }
-        for c in cands where fm.fileExists(atPath: c.appendingPathComponent("c_api/lib/libvoicevox_core.dylib").path) {
-            return try? VoicevoxNative(root: c)
-        }
-        return nil
+        return cands.first { fm.fileExists(atPath: $0.appendingPathComponent("c_api/lib/libvoicevox_core.dylib").path) }
+    }
+
+    public static func discover() -> VoicevoxNative? {
+        guard let root = findRoot() else { return nil }
+        return try? VoicevoxNative(root: root)
     }
 
     public func isUp() async -> Bool { true }
@@ -162,3 +166,21 @@ extension SpeechBackend {
 }
 
 extension VoicevoxClient: SpeechBackend {}
+
+
+/// 使える声の探し方: 取得済み・同梱の VOICEVOX Core → 入っている VOICEVOX アプリのエンジン。
+public enum VoiceDiscovery {
+    public enum Kind: Sendable { case core, engine }
+    /// 声が使えるかだけを、軽く調べる（Core は読み込まない）。状態の表示用。
+    public static func probe() async -> Kind? {
+        if VoicevoxNative.findRoot() != nil { return .core }
+        return await VoicevoxEngine().isUp() ? .engine : nil
+    }
+
+    public static func discover() async -> (backend: SpeechBackend, kind: Kind)? {
+        if let n = VoicevoxNative.discover() { return (n, .core) }
+        let e = VoicevoxEngine()
+        if await e.isUp() { return (e, .engine) }
+        return nil
+    }
+}

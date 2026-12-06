@@ -9,7 +9,7 @@ private final class NullSink: EventSink, @unchecked Sendable {
 }
 
 func benchAddDryRun(model: String, texts: [String]) async throws {
-    let ex = OllamaEventExtractor(model: model)
+    let ex = LLMEventExtractor(model: model)
     _ = try? await ex.extract("こんにちは")      // ロードを除く
     for t in texts {
         if let raw = try? await ex.extract(t) { print("   raw: \(raw)") }

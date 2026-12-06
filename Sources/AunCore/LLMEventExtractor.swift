@@ -1,9 +1,10 @@
 import Foundation
 
-/// Ollama（会話と同じモデル）に、発話から予定の言葉を抜き出させる。日付の計算はさせない。
-public final class OllamaEventExtractor: EventExtracting, @unchecked Sendable {
-    public let model: String
-    public init(model: String) { self.model = model }
+/// LLM（会話と同じモデル）に、発話から予定の言葉を抜き出させる。日付の計算はさせない。
+public final class LLMEventExtractor: EventExtracting, @unchecked Sendable {
+    private let llm: any LanguageModel
+    public init(llm: any LanguageModel) { self.llm = llm }
+    public convenience init(model: String) { self.init(llm: OllamaChat(model: model)) }
 
     static let system = """
     あなたは日本語の秘書の「予定の抜き出し器」です。ユーザーの発話が、日時のある予定を足す依頼なら intent を add_event に、そうでなければ other にします。
@@ -36,20 +37,8 @@ public final class OllamaEventExtractor: EventExtracting, @unchecked Sendable {
     }
 
     public func extract(_ text: String) async throws -> RawEvent {
-        var req = URLRequest(url: URL(string: "http://localhost:11434/api/chat")!)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 20
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "model": model, "stream": false, "think": false, "keep_alive": "30m",
-            "format": Self.schema, "options": ["temperature": 0, "num_ctx": 4096],
-            "messages": [["role": "system", "content": Self.system], ["role": "user", "content": text]],
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await URLSession.shared.data(for: req)
-        guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let m = j["message"] as? [String: Any], let content = m["content"] as? String,
-              let o = try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] else {
+        let content = try await llm.completeJSON(messages: [ChatMessage(role: "system", content: Self.system), ChatMessage(role: "user", content: text)], schema: Self.schema, timeout: 20)
+        guard let o = try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any] else {
             throw NSError(domain: "aun", code: 20, userInfo: [NSLocalizedDescriptionKey: "予定の抜き出しの結果を読めません"])
         }
         var r = RawEvent()

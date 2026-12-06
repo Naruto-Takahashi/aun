@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# aun.app を作る:  ./scripts/bundle.sh [--install]
+# aun.app を作る:  ./scripts/bundle.sh [--install] [--no-voice]
 #   build/aun.app  (--install なら ~/Applications にも置く)
+#   --no-voice: VOICEVOX Core を入れない（初回セットアップの動作確認用。配布の形に近い）
 # 立ち絵（assets/whitecul）はアプリの中にコピーする。リポジトリには入れない（ADR-0003）。
 # マイクの許可を、ターミナルではなく aun.app に付けるための .app。署名は ad-hoc。
 set -euo pipefail
@@ -18,7 +19,9 @@ rsync -a assets/whitecul/ "$APP/Contents/Resources/whitecul/"
 
 # VOICEVOX Core（C API 直結で WhiteCUL を合成する）。ライセンス・利用規約の文書も一緒に入れる（クレジット表記が条件）。
 V=models/voicevox_core
-if [[ -f $V/c_api/lib/libvoicevox_core.dylib ]]; then
+if [[ " $* " == *" --no-voice "* ]]; then
+  echo "--no-voice: VOICEVOX Core は入れません" >&2
+elif [[ -f $V/c_api/lib/libvoicevox_core.dylib ]]; then
   R="$APP/Contents/Resources/voicevox_core"
   mkdir -p "$R/c_api" "$R/onnxruntime" "$R/models/vvms"
   rsync -a "$V/c_api/lib" "$V/c_api/LICENSE" "$V/c_api/README.txt" "$V/c_api/VERSION" "$R/c_api/"
