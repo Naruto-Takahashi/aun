@@ -12,6 +12,9 @@ enum Prefs {
     static var callHotkey: Bool { get { d.object(forKey: "callHotkey") as? Bool ?? true } set { d.set(newValue, forKey: "callHotkey") } }
     static var callEdge: Bool { get { d.object(forKey: "callEdge") as? Bool ?? true } set { d.set(newValue, forKey: "callEdge") } }
     static var motionSpeed: Double { get { d.object(forKey: "motionSpeed") as? Double ?? 0.6 } set { d.set(newValue, forKey: "motionSpeed") } }
+    static var gazeFollow: Bool { get { d.object(forKey: "gazeFollow") as? Bool ?? true } set { d.set(newValue, forKey: "gazeFollow") } }
+    /// 話し終わってから、引っ込むまでの秒数。
+    static var dismissAfter: Double { get { d.object(forKey: "dismissAfter") as? Double ?? 20 } set { d.set(newValue, forKey: "dismissAfter") } }
     static var peek: Bool { get { d.object(forKey: "peek") as? Bool ?? true } set { d.set(newValue, forKey: "peek") } }
     /// 使わない動き（動きの名前の集まり）。
     static var disabledMotions: Set<String> { get { Set(d.stringArray(forKey: "disabledMotions") ?? []) } set { d.set(Array(newValue).sorted(), forKey: "disabledMotions") } }

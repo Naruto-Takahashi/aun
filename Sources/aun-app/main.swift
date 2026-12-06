@@ -88,6 +88,7 @@ view.startIdle()
 nonisolated(unsafe) var setupKeeper: AnyObject?
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
 let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
+let gaze = MainActor.assumeIsolated { let g = GazeTracker(window: window, view: view); g.enabled = Prefs.gazeFollow; g.isVisible = { presence.isShown }; g.start(); return g }
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
 let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.userScale = CGFloat(Prefs.bubbleScale); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
 
@@ -166,7 +167,7 @@ if setupNeeded {
         view.setListening(st == .listening)
         if st == .responding { bubble.begin(); view.setThinking(true) }
         if st != .responding { view.setThinking(false) }
-        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: 6) }
+        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: Prefs.dismissAfter) }
         else { presence.summon() }          // 呼ばれた・話しかけた・声をかけに来た: 出てくる
     } }
     engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
