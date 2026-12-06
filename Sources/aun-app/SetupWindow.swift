@@ -51,7 +51,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         // 声
         v.addSubview(label("声（VOICEVOX）", size: 13, weight: .semibold, y: 252))
         voiceStatus.frame = NSRect(x: 28, y: 228, width: 300, height: 20); voiceStatus.font = .systemFont(ofSize: 13); v.addSubview(voiceStatus)
-        voiceButton.frame = NSRect(x: 340, y: 224, width: 152, height: 28); v.addSubview(voiceButton)
+        voiceButton.frame = NSRect(x: 312, y: 224, width: 180, height: 28); v.addSubview(voiceButton)
         voiceBar.frame = NSRect(x: 28, y: 208, width: 464, height: 10); voiceBar.style = .bar; voiceBar.isHidden = true; v.addSubview(voiceBar)
         voiceNote.frame = NSRect(x: 28, y: 186, width: 464, height: 18); voiceNote.font = .systemFont(ofSize: 11); voiceNote.textColor = .secondaryLabelColor
         voiceNote.lineBreakMode = .byTruncatingTail; v.addSubview(voiceNote)
@@ -59,7 +59,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         // LLM
         llmHeader.frame = NSRect(x: 28, y: 142, width: 464, height: 19); llmHeader.font = .systemFont(ofSize: 13, weight: .semibold); v.addSubview(llmHeader)
         llmStatus.frame = NSRect(x: 28, y: 118, width: 300, height: 20); llmStatus.font = .systemFont(ofSize: 13); v.addSubview(llmStatus)
-        llmButton.frame = NSRect(x: 340, y: 114, width: 152, height: 28); v.addSubview(llmButton)
+        llmButton.frame = NSRect(x: 312, y: 114, width: 180, height: 28); v.addSubview(llmButton)
         llmBar.frame = NSRect(x: 28, y: 98, width: 464, height: 10); llmBar.style = .bar; llmBar.isHidden = true; v.addSubview(llmBar)
         llmNote.frame = NSRect(x: 28, y: 76, width: 464, height: 18); llmNote.font = .systemFont(ofSize: 11); llmNote.textColor = .secondaryLabelColor
         llmNote.lineBreakMode = .byTruncatingTail; v.addSubview(llmNote)
@@ -120,7 +120,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         }
         // LLM
         llmHeader.stringValue = Prefs.useLlama ? "頭脳（aun の LLM）" : "頭脳（Ollama とモデル）"
-        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす（試験）"
+        switchButton.title = Prefs.useLlama ? "Ollama を使う（別に入れたものを使います）" : "Ollama なしで、aun だけで動かす"
         if Prefs.useLlama {
             let m = Prefs.llamaModel
             if status.ollamaRunning && status.modelInstalled { llmStatus.stringValue = "✓ 使えます（\(m.label)）"; llmButton.isHidden = true }
@@ -142,7 +142,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
                 if llmBusy { llmStatus.stringValue = "モデルを取得しています…"; llmButton.title = "中止" }
                 else if !status.ollamaRunning {
                     if OllamaSetup.isInstalled { llmStatus.stringValue = "Ollama が動いていません"; llmButton.title = "Ollama を起動" }
-                    else { llmStatus.stringValue = "Ollama がありません"; llmButton.title = "ダウンロードページを開く" }
+                    else { llmStatus.stringValue = "Ollama がありません"; llmButton.title = "Ollama を入手" }
                 } else {
                     llmStatus.stringValue = "モデル（\(model)）がありません"
                     llmButton.title = "モデルを取得（約\(String(format: "%.1f", model == rec.name ? rec.sizeGB : 5.2))GB）"

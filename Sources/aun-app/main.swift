@@ -74,6 +74,7 @@ if let out = opt("--snapshot") {
     exit(0)
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)      // ログへ出すとき、行ごとにすぐ書く
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let window = PetWindow(view: view)
@@ -177,7 +178,13 @@ if setupNeeded {
     engine.onAssistantText = { text, interrupted in print("WhiteCUL: \(text.isEmpty ? "（応答なし）" : text)\(interrupted ? " …（割り込み）" : "")") }
     engine.onTiming = { print("  ⏱ \($0)") }
     engine.onInterrupt = { ui { view.stopSpeech(); bubble.end(hideAfter: 1.5) } }
-    view.onClick = { Task { await engine.toggle() } }
+    /// マイクが使えないとき（Mac mini など）は、話しかけられないが、声かけ（予定の前の知らせ）は動く。
+    nonisolated(unsafe) var micOK = true
+    let talk: @Sendable () -> Void = {
+        if micOK { Task { await engine.toggle() } }
+        else { ui { bubble.begin(); bubble.add("この Mac ではマイクが使えないので、話しかけられません。", emotion: .troubled, after: 0, near: window); bubble.end(hideAfter: 4) } }
+    }
+    view.onClick = { talk() }
     NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in llamaChat?.stop() }       // 同梱の llama-server も止める
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)
@@ -193,7 +200,7 @@ if setupNeeded {
     }
     let hotSpec = opt("--hotkey") ?? ProcessInfo.processInfo.environment["AUN_HOTKEY"] ?? "ctrl+shift+space"
     if let parsed = GlobalHotKey.parse(hotSpec) {
-        let hotKey = GlobalHotKey(keyCode: parsed.keyCode, modifiers: parsed.modifiers) { if Prefs.callHotkey { Task { await engine.toggle() } } }
+        let hotKey = GlobalHotKey(keyCode: parsed.keyCode, modifiers: parsed.modifiers) { if Prefs.callHotkey { talk() } }
         print(hotKey == nil ? "ホットキー（\(hotSpec)）を登録できませんでした。他のアプリが使っているかもしれません。--hotkey で変えられます。" : "ホットキー: \(hotSpec) で、話し始め／送信／割り込み")
         hotKeyHolder = hotKey
     } else {
@@ -202,9 +209,9 @@ if setupNeeded {
     Task {
         print("準備中…（音声認識モデル、LLM、相槌）")
         do { try await engine.setup() } catch { print(error.localizedDescription); exit(1) }
-        guard await engine.authorizeMic() else {
-            print("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で、このアプリ（aun、ターミナルから起動したときはそのターミナル）を許可してください。")
-            exit(1)
+        if !(await engine.authorizeMic()) {
+            micOK = false
+            print("マイクが使えません（許可がないか、マイクがありません）。話しかけられませんが、予定の前の声かけは動きます。許可は、システム設定 > プライバシーとセキュリティ > マイク で。")
         }
         reminders.start()
         if let i = args.firstIndex(of: "--settings") { let pg = i + 1 < args.count ? Int(args[i + 1]) ?? 0 : 0; try? await Task.sleep(for: .seconds(2)); await MainActor.run { settingsMenu.openSettings(page: pg) } }

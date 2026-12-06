@@ -10,6 +10,7 @@ public final class MicCapture: @unchecked Sendable {
     public init() {}
 
     public static func authorize() async -> Bool {
+        guard AVCaptureDevice.default(for: .audio) != nil else { return false }       // マイクがない Mac（Mac mini など）
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)

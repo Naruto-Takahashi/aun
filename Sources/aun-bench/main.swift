@@ -40,6 +40,10 @@ case "engine-smoke":      // 入っている VOICEVOX エンジンでの合成�
         print("style \(style): \(r.samples.count) サンプル / \(Int(r.sampleRate))Hz / モーラ \(r.moras.count) / \(ContinuousClock.now - t0)")
         print("   先頭のモーラ:", r.moras.prefix(3).map { "\($0.text)@\($0.start)" })
     }
+case "backend-compare":      // backend-compare <ollama のモデル> <gguf のパス>
+    let a = Array(CommandLine.arguments.dropFirst(2))
+    guard a.count == 2 else { print("backend-compare <ollama のモデル> <gguf のパス>"); break }
+    try await benchBackendCompare(ollamaModel: a[0], gguf: URL(fileURLWithPath: a[1]))
 case "stt-sa": try await benchSpeechAnalyzer(files: Array(CommandLine.arguments.dropFirst(2)))
 case "llm-ollama": try await benchOllama(model: CommandLine.arguments.dropFirst(2).first ?? "qwen3:4b-instruct-2507-q4_K_M")
 case "struct-ollama":
