@@ -46,10 +46,9 @@ import Foundation
         #expect(LlamaServerChat.delta(fromSSE: #"{"choices":[{"delta":{"role":"assistant","content":null}}]}"#) == nil)
         #expect(LlamaServerChat.delta(fromSSE: "not json") == nil)
     }
-    @Test func recommends_a_smaller_model_for_small_ram() {
-        #expect(LlamaRuntime.recommended(ramBytes: 8 << 30).id == "qwen3-4b-instruct-2507")
-        #expect(LlamaRuntime.recommended(ramBytes: 32 << 30).id == "qwen3-8b")
-        #expect(OllamaSetup.recommendedModel(ramBytes: 8 << 30).name.hasPrefix("qwen3:4b"))
+    @Test func recommends_the_4b_model() {
+        #expect(LlamaRuntime.recommended().id == "qwen3-4b-instruct-2507")
+        #expect(OllamaSetup.recommendedModel().name.hasPrefix("qwen3:4b"))
     }
     @Test func sha256_of_a_file() throws {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("aun-sha-\(UUID().uuidString)")

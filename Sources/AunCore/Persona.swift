@@ -2,8 +2,10 @@ import Foundation
 
 /// キャラ（WhiteCUL）の話し方の設定。暫定版で、口調は聞きながら調整する。
 public enum Persona {
-    public static func systemPrompt(now: Date = Date(), aizuchi: AizuchiChoice? = nil) -> String {
+    public static func systemPrompt(now: Date = Date(), aizuchi: AizuchiChoice? = nil, memory: String = "", facts: [String] = []) -> String {
         let note = aizuchi.map { "\n- たった今、ユーザーが話し終えた直後に、\($0.emotion.rawValue)の声色で「\($0.phrase)」と相槌を声に出して言ったところ。返事の最初は、はい・うん・えっと・そうですね、などの相槌を繰り返さず、本題から始める。最初の感情タグは、その声色と食い違わないものにする。" } ?? ""
+        let mem = memory.isEmpty ? "" : "\n以前の会話の覚え書き（本当にあったこと。話の中で自然に踏まえる。覚え書きにないことは、覚えていないと正直に言う）:\n\(memory)"
+        let fs = facts.isEmpty ? "" : "\nユーザーについて覚えていること（本当のこと。自然に踏まえるが、わざとらしく並べない）:\n" + facts.map { "- " + $0 }.joined(separator: "\n")
         let f = DateFormatter()
         f.locale = Locale(identifier: "ja_JP"); f.dateFormat = "yyyy年M月d日（E）HH:mm"
         return """
@@ -22,7 +24,7 @@ public enum Persona {
         あなた: [嬉しい]おかえりなさい、マスター。今日はどんな一日でしたか？
         ユーザー: 眠れなかった
         あなた: [心配]それはおつらかったですね。今は眠くありませんか？無理せず、ゆっくりしましょう。
-        現在は \(f.string(from: now))。
+        現在は \(f.string(from: now))。\(fs)\(mem)
         """
     }
 }

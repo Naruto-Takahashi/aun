@@ -146,11 +146,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             o.bubble.userScale = CGFloat(v); Prefs.bubbleScale = v
             if let w = o.view.window { o.bubble.sample(near: w) }
         }
+        f.header("目")
+        f.toggle("カーソルを目で追う", hint: "マウスを動かすと、そちらを見ます", on: Prefs.gazeFollow) { Prefs.gazeFollow = $0; gaze.enabled = $0 }
     }
 
     private func comings(_ f: Form) {
         f.header("出たり引っ込んだり")
         f.toggle("必要なときだけ出る", hint: "話し終わると引っ込み、呼ぶと出てきます", on: o.presence.enabled) { [o] on in o.presence.setEnabled(on); Prefs.autoHide = on }
+        f.slider("引っ込むまでの時間", value: Prefs.dismissAfter, range: 5...60, format: { "\(Int($0))秒" }) { Prefs.dismissAfter = $0 }
         f.toggle("ときどき様子を見に来る", hint: "引っ込んでいるとき、ふらっと顔を出します", on: o.presence.peekEnabled) { [o] on in o.presence.peekEnabled = on; Prefs.peek = on }
         f.slider("動きの速さ", value: o.presence.speed, range: 0.3...1.5, format: { $0 < 0.5 ? "とてもゆっくり" : $0 < 0.8 ? "ゆっくり" : $0 < 1.1 ? "ふつう" : "はやい" }) { [o] v in
             o.presence.speed = v; Prefs.motionSpeed = v
@@ -200,6 +203,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let su = SetupWindow(model: Prefs.llmModel) { relaunchApp() }
             self.setup = su; su.show()
         }
+        f.header("会話の記憶")
+        f.note("前の会話を覚えて、続きの話ができます。この Mac の中にだけ保存します。")
+        f.button("記憶を消す") { [o] in o.engine.memory.forget() }
         f.header("終了")
         f.button("aun を終了") { NSApp.terminate(nil) }
     }

@@ -350,6 +350,7 @@ final class CharacterView: NSView {
         gazeTimer?.invalidate()
         gazeTimer = Timer.scheduledTimer(withTimeInterval: .random(in: 1.8...5.5), repeats: false) { [weak self] _ in
             guard let self else { return }
+            if self.following { self.scheduleGaze(); return }        // カーソルを追っている間は、ひとりでに動かさない
             let glance = Double.random(in: 0...1) < 0.25 && self.segments.isEmpty
             if glance {
                 let dx = CGFloat.random(in: 7...10) * (Bool.random() ? 1 : -1)
@@ -361,6 +362,13 @@ final class CharacterView: NSView {
             self.scheduleGaze()
         }
     }
+
+    /// カーソルを目で追っているか。追っている間は、ひとりでの視線の動きを止める。
+    private var following = false
+    /// カーソルの方へ、黒目を向ける。
+    func followGaze(dx: CGFloat, dy: CGFloat) { following = true; moveGaze(dx: dx, dy: dy) }
+    /// 追うのをやめて、ふつうの視線に戻る。
+    func stopFollowing() { guard following else { return }; following = false; moveGaze(dx: 0, dy: 0) }
 
     /// 視線を向ける（キャンバス上の点数。正が右）。
     func glance(dx: CGFloat, dy: CGFloat = 0) { moveGaze(dx: dx, dy: dy) }
@@ -509,18 +517,28 @@ final class CharacterView: NSView {
 
     // MARK: 入力（クリックで話す、ドラッグで移動）
 
-    private var dragOrigin: NSPoint?
+    private var downAt = NSPoint.zero          // 押した位置（画面の座標。キャラが動いていても、ずれない）
+    private var grab = NSPoint.zero            // つかんだ位置の、ウィンドウの左下からの差
     private var moved = false
+    /// ドラッグが始まった（動きの途中なら、動きを止めて、つかめるようにする）。
+    var onDragBegan: (() -> Void)?
+    /// 手を離した。
+    var onDragEnded: (() -> Void)?
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { dragOrigin = event.locationInWindow; moved = false }
+    override func mouseDown(with event: NSEvent) { downAt = NSEvent.mouseLocation; moved = false }
     override func mouseDragged(with event: NSEvent) {
-        guard let o = dragOrigin, let w = window else { return }
+        guard let w = window else { return }
         let p = NSEvent.mouseLocation
-        if abs(event.locationInWindow.x - o.x) + abs(event.locationInWindow.y - o.y) > 3 { moved = true }
-        if moved { w.setFrameOrigin(NSPoint(x: p.x - o.x, y: p.y - o.y)) }
+        if !moved {
+            guard hypot(p.x - downAt.x, p.y - downAt.y) > 3 else { return }
+            moved = true
+            onDragBegan?()                                  // 動きの途中なら、ここで止める
+            grab = NSPoint(x: p.x - w.frame.origin.x, y: p.y - w.frame.origin.y)
+        }
+        w.setFrameOrigin(NSPoint(x: p.x - grab.x, y: p.y - grab.y))
     }
-    override func mouseUp(with event: NSEvent) { if !moved { onClick?() } }
+    override func mouseUp(with event: NSEvent) { if moved { onDragEnded?() } else { onClick?() } }
     override func rightMouseDown(with event: NSEvent) { onContextMenu?(event) }
 
     // MARK: 検証用

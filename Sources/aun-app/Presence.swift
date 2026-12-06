@@ -62,7 +62,7 @@ final class PetPresence: NSObject {
     func summonByMouse() {
         guard !isShown else { return }
         summon()
-        scheduleDismiss(after: 7)
+        scheduleDismiss(after: Prefs.dismissAfter)
     }
 
     /// いまキャラがいる（または、いつもいる）端の、見張る範囲（画面の座標）。
@@ -85,6 +85,22 @@ final class PetPresence: NSObject {
         guard enabled, isShown, !isExiting, !previewBusy, canDismiss() else { return }
         if pointerIsOver || menuOpen { scheduleDismiss(after: 1.5); return }
         exit()
+    }
+
+    /// つかまれた（ドラッグが始まった）。動きの途中なら、その場で止めて、持ち上げられた形にする。
+    func grabbed() {
+        cancelDismiss(); motionGen += 1; previewBusy = false
+        link?.invalidate(); link = nil; anim = nil; motionDone = nil
+        isShown = true; isExiting = false; isPeeking = false
+        window.alphaValue = 1; window.orderFrontRegardless()
+        view.setPose(); view.settleHair(); view.set(emotion: .surprised)
+    }
+
+    /// 離された。そこを、いまの居場所にする。
+    func dropped() {
+        home = window.frame.origin
+        view.set(emotion: .neutral)
+        if enabled { scheduleDismiss(after: Prefs.dismissAfter) }
     }
 
     func cancelDismiss() { dismissWork?.cancel(); dismissWork = nil }

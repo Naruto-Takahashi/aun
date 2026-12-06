@@ -110,8 +110,17 @@ view.startIdle()
 nonisolated(unsafe) var setupKeeper: AnyObject?
 nonisolated(unsafe) var hotKeyHolder: GlobalHotKey?   // 解放されないように持つ
 let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view) }
+let gaze = MainActor.assumeIsolated { let g = GazeTracker(window: window, view: view); g.enabled = Prefs.gazeFollow; g.isVisible = { presence.isShown }; g.start(); return g }
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
 let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.userScale = CGFloat(Prefs.bubbleScale); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
+
+if let e = opt("--bubble-demo") {      // 吹き出しの見た目の確認用: 感情と、キャラの位置（left / right）を指定して、出しっぱなしにする
+    MainActor.assumeIsolated {
+        if let f = NSScreen.main?.visibleFrame, opt("--at") == "left" { window.setFrameOrigin(NSPoint(x: f.minX - window.padX + 4, y: f.minY)) }
+        bubble.add("明日の10時に、歯医者の予定ですね。入れておいてもいいですか？", emotion: Emotion(rawValue: e) ?? .neutral, after: 0.3, near: window)
+    }
+    app.run()
+}
 
 if args.contains("--demo") {
     let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
@@ -188,7 +197,7 @@ if setupNeeded {
         view.setListening(st == .listening)
         if st == .responding { bubble.begin(); view.setThinking(true) }
         if st != .responding { view.setThinking(false) }
-        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: 6) }
+        if st == .idle { view.set(emotion: .neutral); bubble.end(hideAfter: 4); presence.scheduleDismiss(after: Prefs.dismissAfter) }
         else { presence.summon() }          // 呼ばれた・話しかけた・声をかけに来た: 出てくる
     } }
     engine.onUserText = { print("あなた: \($0.isEmpty ? "（聞き取れませんでした）" : $0)") }
@@ -207,6 +216,8 @@ if setupNeeded {
         else { ui { bubble.begin(); bubble.add("この Mac ではマイクが使えないので、話しかけられません。", emotion: .troubled, after: 0, near: window); bubble.end(hideAfter: 4) } }
     }
     view.onClick = { talk() }
+    view.onDragBegan = { MainActor.assumeIsolated { presence.grabbed() } }
+    view.onDragEnded = { MainActor.assumeIsolated { presence.dropped() } }
     NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in llamaChat?.stop() }       // 同梱の llama-server も止める
     // 予定の前に、こちらから声をかける（--remind-minutes N、0 でオフ。既定は 10 分前）
     let reminders = ReminderService(engine: engine, source: engine.schedule, leadMinutes: Int(opt("--remind-minutes") ?? "") ?? Prefs.remind ?? 10)

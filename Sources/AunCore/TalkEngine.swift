@@ -33,7 +33,7 @@ public final class TalkEngine: @unchecked Sendable {
     private let mic = MicCapture()
     private let timer = TurnTimer()
     private var recognizer: StreamingRecognizer?
-    private var history: [ChatMessage] = []
+    public let memory: ConversationMemory
     private var respondTask: Task<Void, Never>?
     private var routeTask: Task<Void, Never>?
     private var aizuchi: [String: VoicevoxClient.Result] = [:]     // AizuchiChoice.key → 声
@@ -41,7 +41,8 @@ public final class TalkEngine: @unchecked Sendable {
     private let lock = NSLock()
     private var played: [String] = []
 
-    public init(model: String, tts: SpeechBackend, llm: (any LanguageModel)? = nil, useAizuchi: Bool = true, calendar: String? = nil) {
+    public init(model: String, tts: SpeechBackend, llm: (any LanguageModel)? = nil, useAizuchi: Bool = true, calendar: String? = nil, memory: ConversationMemory = ConversationMemory()) {
+        self.memory = memory
         self.tts = tts
         schedule = EventKitSchedule(preferredCalendar: calendar)
         self.llm = llm ?? OllamaChat(model: model)
@@ -135,11 +136,11 @@ public final class TalkEngine: @unchecked Sendable {
 
     private func respond(to text: String, preset: String? = nil) {
         state = .responding
-        if preset == nil { history.append(ChatMessage(role: "user", content: text)) }
+        if preset == nil { memory.append(role: "user", content: text) }
         lock.withLock { played = [] }
         let said = preset == nil ? spokenAizuchi : nil
         spokenAizuchi = nil
-        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt(aizuchi: said))] + history
+        let messages = [ChatMessage(role: "system", content: Persona.systemPrompt(aizuchi: said, memory: memory.summaryText, facts: memory.factList))] + memory.recent()
         respondTask = Task { [weak self] in
             guard let self else { return }
             let (chunks, chunkCont) = AsyncStream<(text: String, emotion: Emotion)>.makeStream()
@@ -219,7 +220,9 @@ public final class TalkEngine: @unchecked Sendable {
 
     private func finishTurn(interrupted: Bool) {
         let said = lock.withLock { played.joined() }
-        if !said.isEmpty { history.append(ChatMessage(role: "assistant", content: said)) }
+        if !said.isEmpty { memory.append(role: "assistant", content: said) }
+        let llm = self.llm, memory = self.memory
+        Task.detached { await memory.compactIfNeeded(using: llm) }
         onAssistantText?(said, interrupted)
         if !interrupted { onTiming?(timingSummary()) }
         state = .idle
