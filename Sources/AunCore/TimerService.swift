@@ -24,13 +24,23 @@ public enum TimerRouter {
         if hasTimer, ["止めて", "とめて", "キャンセル", "やめて", "取り消", "消して", "解除"].contains(where: t.contains) { return .cancel }
         if hasTimer, ["あと", "残り", "のこり", "何分", "あとどれ"].contains(where: t.contains), duration(in: t) == nil { return .remaining }
         guard let sec = duration(in: t) else { return nil }
-        // 「N 分後に〜して」: 家電の依頼を、あとで実行する
-        if let m = t.firstMatch(of: #/(?:後に|後|たったら|経ったら)(.+)$/#), !hasTimer {
-            let rest = String(m.1)
-            return .set(seconds: sec, deviceText: rest)
+        // 「N 分後に〜して」「N 分経ったら〜して」: あとで実行する。「教えて」などは、知らせるだけ
+        if let m = t.firstMatch(of: #/(?:後に|後|たったら|経ったら)(.*)$/#), !hasTimer {
+            return later(sec, String(m.1))
+        }
+        // 「30 秒フロアランプつけて」: 先頭に時間があって、家電の操作なら、その時間のあとにする（「N 分間」は、別の意味なので除く）
+        if !hasTimer, !t.contains("間"), t.firstMatch(of: #/^\d+(?:時間半?|分半?|秒)(?:\d+(?:分半?|秒))*/#) != nil {
+            let rest = t.replacing(#/^\d+(?:時間半?|分半?|秒)(?:\d+(?:分半?|秒))*(?:に|で|したら)?/#, with: "")
+            if ["つけて", "点けて", "消して", "入れて", "切って", "オン", "オフ"].contains(where: rest.contains) { return .set(seconds: sec, deviceText: rest) }
         }
         if hasTimer { return .set(seconds: sec, deviceText: nil) }
         return nil
+    }
+
+    private static func later(_ sec: Int, _ rest: String) -> Request {
+        let notifyOnly = ["", "教えて", "知らせて", "呼んで", "言って", "声かけて", "声をかけて", "お知らせ", "おしえて"]
+        let r = rest.trimmingCharacters(in: CharacterSet(charactersIn: "、。ね よ"))
+        return .set(seconds: sec, deviceText: notifyOnly.contains(r) ? nil : rest)
     }
 
     /// 「90 秒」→「1 分 30 秒」のように、声で言いやすく。
