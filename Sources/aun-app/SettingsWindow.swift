@@ -141,20 +141,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             o.view.resize(toHeight: CGFloat(v)); o.bubble.follow(characterHeight: CGFloat(v)); Prefs.height = v
         }
         f.header("吹き出し")
-        f.toggle("吹き出しを出す", hint: "話した内容を、文字でキャラの横に出します", on: o.bubble.enabled) { [o] on in o.bubble.enabled = on; Prefs.bubbleOn = on }
+        f.toggle("吹き出しを出す", on: o.bubble.enabled) { [o] on in o.bubble.enabled = on; Prefs.bubbleOn = on }
         f.slider("大きさ", value: Double(o.bubble.userScale), range: 0.6...1.8, format: { "\(Int($0 * 100))%" }) { [o] v in
             o.bubble.userScale = CGFloat(v); Prefs.bubbleScale = v
             if let w = o.view.window { o.bubble.sample(near: w) }
         }
         f.header("目")
-        f.toggle("カーソルを目で追う", hint: "マウスを動かすと、そちらを見ます", on: Prefs.gazeFollow) { Prefs.gazeFollow = $0; gaze.enabled = $0 }
+        f.toggle("カーソルを目で追う", on: Prefs.gazeFollow) { Prefs.gazeFollow = $0; gaze.enabled = $0 }
     }
 
     private func comings(_ f: Form) {
         f.header("出たり引っ込んだり")
-        f.toggle("使わないときは引っ込む", hint: "オフにすると、ずっと出たままになります", on: o.presence.enabled) { [o] on in o.presence.setEnabled(on); Prefs.autoHide = on }
+        f.toggle("使わないときは引っ込む", on: o.presence.enabled) { [o] on in o.presence.setEnabled(on); Prefs.autoHide = on }
         f.slider("引っ込むまでの時間", value: Prefs.dismissAfter, range: 5...60, format: { "\(Int($0))秒" }) { Prefs.dismissAfter = $0 }
-        f.toggle("ときどき様子を見に来る", hint: "引っ込んでいるとき、ふらっと顔を出します", on: o.presence.peekEnabled) { [o] on in o.presence.peekEnabled = on; Prefs.peek = on }
+        f.toggle("ときどき様子を見に来る", on: o.presence.peekEnabled) { [o] on in o.presence.peekEnabled = on; Prefs.peek = on }
         f.slider("動きの速さ", value: o.presence.speed, range: 0.3...1.5, format: { $0 < 0.5 ? "とてもゆっくり" : $0 < 0.8 ? "ゆっくり" : $0 < 1.1 ? "ふつう" : "はやい" }) { [o] v in
             o.presence.speed = v; Prefs.motionSpeed = v
         }
@@ -164,7 +164,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     private func motions(_ f: Form) {
-        f.note("チェックを入れた動きだけを使います。「見る」で、その動きを見られます。")
+        
         for (title, group) in [("登場", PetPresence.Motion.enters), ("退場", PetPresence.Motion.exits), ("様子を見に来る", PetPresence.Motion.peeks)] {
             f.header(title)
             for m in group {
@@ -196,17 +196,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
             catch { AunLog.write("ログイン時の起動の設定に失敗: \(error)") }
         }
-        f.header("セットアップ")
-        f.note("声と LLM の状態を見たり、取得したりできます。")
-        f.button("セットアップを開く") { [weak self] in
+        f.header("準備")
+        f.button("声と会話の準備") { [weak self] in
             guard let self else { return }
             let su = SetupWindow(model: Prefs.llmModel) { relaunchApp() }
             self.setup = su; su.show()
         }
-        f.header("会話の記憶")
-        f.note("前の会話を覚えて、続きの話ができます。この Mac の中にだけ保存します。")
+        f.header("記憶")
         f.button("記憶を消す") { [o] in o.engine.memory.forget() }
         f.header("終了")
-        f.button("aun を終了") { NSApp.terminate(nil) }
+        f.button("終了") { NSApp.terminate(nil) }
     }
 }

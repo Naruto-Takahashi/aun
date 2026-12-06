@@ -160,6 +160,12 @@ let voiceFound: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)? = {
     let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var r: (backend: SpeechBackend, kind: VoiceDiscovery.Kind)?
     Task { r = await VoiceDiscovery.discover(); sem.signal() }; sem.wait(); return r
 }()
+if !Prefs.llmBackendChosen, !args.contains("--setup"), !LlamaRuntime.modelInstalled(Prefs.llamaModel) {
+    // 内蔵の AI をまだ取っていなくて、Ollama に使えるモデルがあるなら、そちらを使う（準備の画面を出さない）
+    let sem = DispatchSemaphore(value: 0); nonisolated(unsafe) var ready = false
+    Task { ready = await { let st = await SetupStatus.check(model: chosenModel); return st.ollamaRunning && st.modelInstalled }(); sem.signal() }; sem.wait()
+    if ready { Prefs.llmBackend = "ollama" }
+}
 let setupNeeded: Bool = {
     if args.contains("--demo") { return false }
     if args.contains("--setup") { return true }

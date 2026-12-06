@@ -22,6 +22,7 @@ enum Prefs {
     static var llmModel: String { get { d.string(forKey: "llmModel") ?? OllamaSetup.recommendedModel().name } set { d.set(newValue, forKey: "llmModel") } }
     /// LLM の動かし方: "llama"（aun が取得する llama-server。既定）か "ollama"（別に入れた Ollama）。
     static var llmBackend: String { get { d.string(forKey: "llmBackend") ?? "llama" } set { d.set(newValue, forKey: "llmBackend") } }
+    static var llmBackendChosen: Bool { d.object(forKey: "llmBackend") != nil }
     static var useLlama: Bool { llmBackend == "llama" }
     static var llamaModelID: String { get { d.string(forKey: "llamaModel") ?? LlamaRuntime.recommended().id } set { d.set(newValue, forKey: "llamaModel") } }
     static var llamaModel: LlamaRuntime.Model { LlamaRuntime.models.first { $0.id == llamaModelID } ?? LlamaRuntime.recommended() }
