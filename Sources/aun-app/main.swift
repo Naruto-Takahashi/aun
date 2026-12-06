@@ -91,6 +91,14 @@ let presence = MainActor.assumeIsolated { PetPresence(window: window, view: view
 let edgeSummon = MainActor.assumeIsolated { let e = EdgeSummon(presence: presence); e.enabled = Prefs.callEdge; e.start(); presence.speed = Prefs.motionSpeed; return e }
 let bubble = MainActor.assumeIsolated { let b = BubbleController(); b.userScale = CGFloat(Prefs.bubbleScale); b.enabled = Prefs.bubbleOn; b.follow(characterHeight: height); return b }
 
+if let e = opt("--bubble-demo") {      // 吹き出しの見た目の確認用: 感情と、キャラの位置（left / right）を指定して、出しっぱなしにする
+    MainActor.assumeIsolated {
+        if let f = NSScreen.main?.visibleFrame, opt("--at") == "left" { window.setFrameOrigin(NSPoint(x: f.minX - window.padX + 4, y: f.minY)) }
+        bubble.add("明日の10時に、歯医者の予定ですね。入れておいてもいいですか？", emotion: Emotion(rawValue: e) ?? .neutral, after: 0.3, near: window)
+    }
+    app.run()
+}
+
 if args.contains("--demo") {
     let tts: SpeechBackend = VoicevoxNative.discover() ?? VoicevoxClient()
     let player = AudioPlayer()
