@@ -16,9 +16,9 @@ func benchMemorySmoke(model: String) async throws {
     let t0 = ContinuousClock.now
     await m.compactIfNeeded(using: llm)
     print("畳み（\(ContinuousClock.now - t0)）→ 要約:", m.summaryText)
-    print("残った発言:", m.recent().count)
+    print("残った発言:", m.recent().count, "/ 覚えておくこと:", m.factList)
     for q in ["うちの猫の名前、覚えてる？", "来週の金曜って、何か予定あったっけ？", "犬の名前は何だったっけ？"] {
-        let msgs = [ChatMessage(role: "system", content: Persona.systemPrompt(memory: m.summaryText))] + m.recent() + [ChatMessage(role: "user", content: q)]
+        let msgs = [ChatMessage(role: "system", content: Persona.systemPrompt(memory: m.summaryText, facts: m.factList))] + m.recent() + [ChatMessage(role: "user", content: q)]
         let a = try await llm.collect(messages: msgs, maxTokens: 120)
         print("Q「\(q)」→ \(a)")
     }
