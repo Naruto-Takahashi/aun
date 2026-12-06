@@ -69,15 +69,13 @@ if args.contains("--import-switchbot") {      // 標準入力の SWITCHBOT_TOKEN
     }
     guard !t.isEmpty, !s.isEmpty, SecretStore.set(t, account: SwitchBotClient.tokenAccount), SecretStore.set(s, account: SwitchBotClient.secretAccount) else { print("取り込めませんでした"); exit(1) }
     print("キーチェーンに入れました（token \(t.count) 文字、secret \(s.count) 文字）")
-    if let c = SwitchBotClient.fromKeychain() {
-        let done = DispatchSemaphore(value: 0)
-        Task {
-            do { for d in try await c.devices() { print("  \(d.infrared ? "赤外線" : "本体")  \(d.name)  [\(d.type)]") } }
-            catch { print("機器の一覧を取れませんでした: \(error.localizedDescription)") }
-            done.signal()
-        }
-        done.wait()
+    let done = DispatchSemaphore(value: 0)
+    Task {                                       // 機器の一覧を取って、覚える（名前と ID だけ。声で動かすときに使う）
+        let h = HomeControl()
+        if let n = await h.refreshDevices() { print("機器の一覧を取りました（\(n) 件）") } else { print("機器の一覧を取れませんでした") }
+        done.signal()
     }
+    done.wait()
     exit(0)
 }
 
@@ -237,6 +235,7 @@ if setupNeeded {
         }
         reminders.start()
         if let i = args.firstIndex(of: "--settings") { let pg = i + 1 < args.count ? Int(args[i + 1]) ?? 0 : 0; try? await Task.sleep(for: .seconds(2)); await MainActor.run { settingsMenu.openSettings(page: pg) } }
+        if let q = opt("--ask") { try? await Task.sleep(for: .seconds(1)); engine.ask(q) }   // 確認用: 文字で 1 度だけ話しかける
         if let a = opt("--announce") { try? await Task.sleep(for: .seconds(1)); engine.announce("[通常]" + a) }   // 声かけの確認用: 起動時に 1 度だけ言う
         print("準備完了。キャラをクリックして話しかけてください（もう一度クリックで送信、応答中のクリックは割り込み）。")
     }
